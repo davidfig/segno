@@ -1,6 +1,7 @@
 {
   "name": "segno",
   "private": true,
+  "license": "AGPL-3.0-only",
   "version": "0.0.1",
   "type": "module",
   "description": "Music for players: a library, a music stand and a practice partner. Reads PDFs into real music and draws it with WebGL.",

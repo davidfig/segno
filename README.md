@@ -17,3 +17,7 @@ pnpm dev        # http://localhost:5230/
 - [Bravura](https://github.com/steinbergmedia/bravura) (SIL OFL 1.1), via Verovio, is the music font.
 - Sample: Serge Koussevitzky, Concerto for Double Bass, Op. 3, edited by Isaac Trapkus
   ([IMSLP](https://imslp.org/), CC BY 4.0). The bass part was read from the PDF by `tools/pdf-reader-prototype`.
+
+## License
+
+[AGPL-3.0](LICENSE).

@@ -11,7 +11,7 @@ uv run --with verovio --with pymupdf python -I render.py out.musicxml 1-19 previ
 uv run --with music21 python -I compare.py                                           # compare against Audiveris
 ```
 
-What it handles, and why (see the vault note *Practice App - Reading and Rendering Sheet Music (2026-12)*):
+What it handles, and why:
 
 - **Bar-length check.** Every bar must add up to its time signature. It found almost every bug while this was written.
 - **Unmarked triplets.** Editors hide the "3". Beamed groups of three equal notes that overfill a bar are triplets.
