@@ -1,0 +1,96 @@
+/**
+ * The music as a player meets it: a list of onsets in score order, each with the pitches that start there.
+ *
+ * Read from Verovio's timemap (the same timing its MIDI output uses), so it follows the engraving exactly. A tied
+ * note is one sound: its continuation is folded into the note it is tied from. Notes that start together (a double
+ * stop, a chord) are one event.
+ */
+
+export interface ScoreEvent {
+  index: number
+  /** Verovio ids of the notes that start here (tie continuations left out). */
+  ids: string[]
+  /** Written pitches as MIDI numbers, low to high. */
+  midi: number[]
+  /** Onset in quarter notes from the start, and length in quarter notes (ties included). */
+  q: number
+  dur: number
+  /** Onset at the score's own tempo, ms. */
+  ms: number
+  /** Id of the measure the event is in. */
+  measureId: string
+}
+
+/** The parts of Verovio's toolkit this needs, so it runs in Node too. */
+export interface TimelineSource {
+  renderToTimemap(options: object): TimemapEntry[]
+  getMIDIValuesForElement(id: string): { pitch: number; time: number; duration: number }
+}
+
+interface TimemapEntry {
+  qstamp?: number
+  tstamp: number
+  on?: string[]
+  measureOn?: string
+  tempo?: number
+}
+
+export function readTimeline(tk: TimelineSource, mei: string): ScoreEvent[] {
+  // a tie's end note sounds as part of its start note
+  const tiedFrom = new Map<string, string>()
+  for (const m of mei.matchAll(/<tie\b[^>]*>/g)) {
+    const start = /startid="#([^"]+)"/.exec(m[0])?.[1]
+    const end = /endid="#([^"]+)"/.exec(m[0])?.[1]
+    if (start && end) tiedFrom.set(end, start)
+  }
+  const rootOf = (id: string) => {
+    let at = id
+    for (let guard = 0; tiedFrom.has(at) && guard < 64; guard++) at = tiedFrom.get(at)!
+    return at
+  }
+
+  const timemap = tk.renderToTimemap({ includeMeasures: true })
+  const events: ScoreEvent[] = []
+  const byRoot = new Map<string, ScoreEvent>()
+  let measureId = ''
+  let tempo = 120
+  for (const entry of timemap) {
+    if (entry.measureOn) measureId = entry.measureOn
+    if (entry.tempo) tempo = entry.tempo
+    const q = entry.qstamp ?? (entry.tstamp / 60000) * tempo
+    const ids: string[] = []
+    const midi: number[] = []
+    let dur = 0
+    for (const id of entry.on ?? []) {
+      const { pitch, duration } = tk.getMIDIValuesForElement(id)
+      const quarters = (duration / 60000) * tempo
+      const root = rootOf(id)
+      if (root !== id) {
+        // lengthen the event the tie started in
+        const from = byRoot.get(root)
+        if (from) {
+          from.dur = Math.max(from.dur, q - from.q + quarters)
+          byRoot.set(id, from)
+        }
+        continue
+      }
+      if (!Number.isFinite(pitch) || pitch <= 0) continue
+      ids.push(id)
+      midi.push(pitch)
+      dur = Math.max(dur, quarters)
+    }
+    if (!ids.length) continue
+    const event: ScoreEvent = {
+      index: events.length,
+      ids,
+      midi: [...new Set(midi)].sort((a, b) => a - b),
+      q,
+      dur,
+      ms: entry.tstamp,
+      measureId,
+    }
+    events.push(event)
+    for (const id of ids) byRoot.set(id, event)
+  }
+  return events
+}

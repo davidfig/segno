@@ -56,12 +56,22 @@ export interface Text {
 
 export interface Measure {
   index: number
+  /** Verovio's id for the bar, as in its timemap. */
+  id: string
   page: number
   /** The staff area of the bar: top line to bottom line, barline to barline. */
   x0: number
   y0: number
   x1: number
   y1: number
+}
+
+/** Where a note's head is drawn: its centre, world units. */
+export interface NotePlace {
+  x: number
+  y: number
+  measure: number
+  page: number
 }
 
 export interface Page {
@@ -79,6 +89,8 @@ export interface Scene {
   dots: Dot[]
   texts: Text[]
   measures: Measure[]
+  /** Notehead centres by Verovio note id. */
+  notes: Map<string, NotePlace>
   pages: Page[]
   width: number
   height: number
@@ -97,6 +109,7 @@ export function buildScene(svgPages: string[]): Scene {
     dots: [],
     texts: [],
     measures: [],
+    notes: new Map(),
     pages: [],
     width: 0,
     height: 0,
@@ -128,7 +141,7 @@ export function buildScene(svgPages: string[]): Scene {
       local.set(id, index)
     }
 
-    const ctx: WalkContext = { scene, local, page: pageNumber, measure: -1, staffLines: null }
+    const ctx: WalkContext = { scene, local, page: pageNumber, measure: -1, staffLines: null, note: null, head: false }
     if (inner) walk(inner, multiply([1, 0, 0, 1, x, 0], IDENTITY), ctx)
     x += page.width + PAGE_GAP
   })
@@ -167,6 +180,9 @@ interface WalkContext {
   page: number
   measure: number
   staffLines: Line[] | null
+  /** Id of the note being walked, and whether the walk is inside its head. */
+  note: string | null
+  head: boolean
 }
 
 function walk(el: Element, parent: Matrix, ctx: WalkContext) {
@@ -177,7 +193,7 @@ function walk(el: Element, parent: Matrix, ctx: WalkContext) {
 
   if (tag === 'g' && /\bmeasure\b/.test(cls)) {
     ctx.measure = ctx.scene.measures.length
-    const measure: Measure = { index: ctx.measure, page: ctx.page, x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity }
+    const measure: Measure = { index: ctx.measure, id: el.getAttribute('id') ?? '', page: ctx.page, x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity }
     ctx.scene.measures.push(measure)
     for (const child of Array.from(el.children)) walk(child, m, ctx)
     if (!Number.isFinite(measure.x0)) ctx.scene.measures.pop()
@@ -202,6 +218,15 @@ function walk(el: Element, parent: Matrix, ctx: WalkContext) {
     return
   }
 
+  if (tag === 'g' && /\b(note|notehead)\b/.test(cls)) {
+    const saved = { note: ctx.note, head: ctx.head }
+    if (/\bnotehead\b/.test(cls)) ctx.head = true
+    else ctx.note = el.getAttribute('id')
+    for (const child of Array.from(el.children)) walk(child, m, ctx)
+    Object.assign(ctx, saved)
+    return
+  }
+
   switch (tag) {
     case 'use': {
       const href = el.getAttribute('xlink:href') ?? el.getAttribute('href') ?? ''
@@ -209,7 +234,13 @@ function walk(el: Element, parent: Matrix, ctx: WalkContext) {
       if (glyph !== undefined) {
         const x = Number(el.getAttribute('x') ?? 0)
         const y = Number(el.getAttribute('y') ?? 0)
-        ctx.scene.instances.push({ glyph, matrix: multiply(m, [1, 0, 0, 1, x, y]), measure: ctx.measure })
+        const matrix = multiply(m, [1, 0, 0, 1, x, y])
+        ctx.scene.instances.push({ glyph, matrix, measure: ctx.measure })
+        if (ctx.head && ctx.note && !ctx.scene.notes.has(ctx.note)) {
+          const [bx0, by0, bx1, by1] = ctx.scene.glyphs[glyph].bbox
+          const [cx, cy] = apply(matrix, (bx0 + bx1) / 2, (by0 + by1) / 2)
+          ctx.scene.notes.set(ctx.note, { x: cx, y: cy, measure: ctx.measure, page: ctx.page })
+        }
       }
       return
     }

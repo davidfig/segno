@@ -8,6 +8,7 @@
 import createVerovioModule from 'verovio/wasm'
 import { VerovioToolkit } from 'verovio/esm'
 import { readPageText, type PageText } from './credits'
+import { readTimeline, type ScoreEvent } from '../practice/score'
 
 let toolkit: Promise<VerovioToolkit> | null = null
 
@@ -27,6 +28,8 @@ export interface Engraved {
   pageText: PageText
   /** Page margin, world units. */
   margin: number
+  /** The notes in playing order, for following and reviewing a take. */
+  timeline: ScoreEvent[]
 }
 
 /** Verovio pixels: tenths of a millimetre. World units are 10× these. */
@@ -57,11 +60,13 @@ export async function engrave(musicxml: string, options: EngraveOptions = {}): P
   })
   if (!tk.loadData(musicxml)) throw new Error('Verovio could not read this MusicXML')
   const pageText = readPageText(musicxml, { width: pageWidth * 10, height: pageHeight * 10, margin: MARGIN * 10 })
-  const mei = withReservedRoom(tk.getMEI(), pageText)
+  const original = tk.getMEI()
+  const mei = withReservedRoom(original, pageText)
   if (mei && !tk.loadData(mei)) throw new Error('Verovio could not read its own MEI')
   const pages: string[] = []
   for (let i = 1; i <= tk.getPageCount(); i++) pages.push(tk.renderToSVG(i))
-  return { pages, pageText, margin: MARGIN * 10 }
+  const timeline = readTimeline(tk, mei ?? original)
+  return { pages, pageText, margin: MARGIN * 10, timeline }
 }
 
 /**
