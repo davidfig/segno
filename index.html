@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Segno</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <div id="stage">
+      <canvas id="gl"></canvas>
+      <canvas id="text"></canvas>
+    </div>
+    <div id="status">Loading…</div>
+    <button id="reset" type="button" hidden>Fit page</button>
+    <select id="paper" aria-label="Paper size">
+      <option value="auto">Auto</option>
+      <option value="a4">A4</option>
+      <option value="letter">Letter</option>
+    </select>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

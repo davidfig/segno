@@ -1,0 +1,318 @@
+/**
+ * Verovio SVG pages → a flat scene the WebGL renderer can draw.
+ *
+ * Verovio's SVG is regular: music symbols are glyph outlines in <defs>, placed with <use transform="translate
+ * scale">; beams are <polygon>s; ties and slurs are filled <path>s with curves; staff lines, stems, barlines and
+ * ledger lines are straight <path>s with a stroke-width; dots are <ellipse>s; labels and bar numbers are <text>.
+ * World units are Verovio's own (the inner viewBox): 1 staff space = 180 units at the default scale.
+ */
+import { apply, IDENTITY, multiply, parseTransform, scaleOf, type Matrix } from '../geometry/matrix'
+import { flattenPath, type Contour } from '../geometry/path'
+
+export interface GlyphDef {
+  key: string
+  /** Fan triangles (x, y pairs) in glyph units; drawn with a nonzero stencil fill. */
+  triangles: Float32Array
+  bbox: [number, number, number, number]
+}
+
+export interface GlyphInstance {
+  glyph: number
+  matrix: Matrix
+  measure: number
+}
+
+export interface Fill {
+  contours: Contour[]
+  bbox: [number, number, number, number]
+  measure: number
+}
+
+export interface Line {
+  x0: number
+  y0: number
+  x1: number
+  y1: number
+  width: number
+  round: boolean
+}
+
+export interface Dot {
+  cx: number
+  cy: number
+  rx: number
+  ry: number
+}
+
+export interface Text {
+  x: number
+  y: number
+  text: string
+  size: number
+  anchor: 'start' | 'middle' | 'end'
+  italic: boolean
+  bold: boolean
+}
+
+export interface Measure {
+  index: number
+  page: number
+  /** The staff area of the bar: top line to bottom line, barline to barline. */
+  x0: number
+  y0: number
+  x1: number
+  y1: number
+}
+
+export interface Page {
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
+export interface Scene {
+  glyphs: GlyphDef[]
+  instances: GlyphInstance[]
+  fills: Fill[]
+  lines: Line[]
+  dots: Dot[]
+  texts: Text[]
+  measures: Measure[]
+  pages: Page[]
+  width: number
+  height: number
+}
+
+const GLYPH_TOLERANCE = 0.4 // glyph units (1000 per em)
+const WORLD_TOLERANCE = 0.6 // world units (180 per staff space)
+export const PAGE_GAP = 600
+
+export function buildScene(svgPages: string[]): Scene {
+  const scene: Scene = {
+    glyphs: [],
+    instances: [],
+    fills: [],
+    lines: [],
+    dots: [],
+    texts: [],
+    measures: [],
+    pages: [],
+    width: 0,
+    height: 0,
+  }
+  const glyphIndex = new Map<string, number>()
+  const parser = new DOMParser()
+  // pages sit side by side, left to right, like a spread on a music stand
+  let x = 0
+  svgPages.forEach((svgText, pageNumber) => {
+    const doc = parser.parseFromString(svgText, 'image/svg+xml')
+    const root = doc.documentElement
+    const inner = root.querySelector('svg.definition-scale') as SVGElement | null
+    const viewBox = (inner?.getAttribute('viewBox') ?? '0 0 0 0').split(/\s+/).map(Number)
+    const page: Page = { x, y: 0, width: viewBox[2], height: viewBox[3] }
+    scene.pages.push(page)
+    scene.height = Math.max(scene.height, page.height)
+
+    // glyph outlines, keyed by SMuFL code point so pages share them
+    const local = new Map<string, number>()
+    for (const g of Array.from(root.querySelectorAll('defs > g[id]'))) {
+      const id = g.getAttribute('id')!
+      const key = id.split('-')[0]
+      let index = glyphIndex.get(key)
+      if (index === undefined) {
+        index = scene.glyphs.length
+        scene.glyphs.push(glyphFrom(key, g))
+        glyphIndex.set(key, index)
+      }
+      local.set(id, index)
+    }
+
+    const ctx: WalkContext = { scene, local, page: pageNumber, measure: -1, staffLines: null }
+    if (inner) walk(inner, multiply([1, 0, 0, 1, x, 0], IDENTITY), ctx)
+    x += page.width + PAGE_GAP
+  })
+  scene.width = Math.max(0, x - PAGE_GAP)
+  return scene
+}
+
+function glyphFrom(key: string, g: Element): GlyphDef {
+  const triangles: number[] = []
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity
+  for (const path of Array.from(g.querySelectorAll('path'))) {
+    const m = parseTransform(path.getAttribute('transform'))
+    for (const contour of flattenPath(path.getAttribute('d') ?? '', GLYPH_TOLERANCE)) {
+      const pts: number[] = []
+      for (let i = 0; i < contour.length; i += 2) {
+        const [px, py] = apply(m, contour[i], contour[i + 1])
+        pts.push(px, py)
+        minX = Math.min(minX, px); minY = Math.min(minY, py); maxX = Math.max(maxX, px); maxY = Math.max(maxY, py)
+      }
+      fan(pts, triangles)
+    }
+  }
+  return { key, triangles: new Float32Array(triangles), bbox: [minX, minY, maxX, maxY] }
+}
+
+/** Triangle fan of a closed contour; with a nonzero stencil the fan's overlaps cancel out correctly. */
+function fan(pts: number[], out: number[]) {
+  for (let i = 2; i + 3 < pts.length; i += 2) {
+    out.push(pts[0], pts[1], pts[i], pts[i + 1], pts[i + 2], pts[i + 3])
+  }
+}
+
+interface WalkContext {
+  scene: Scene
+  local: Map<string, number>
+  page: number
+  measure: number
+  staffLines: Line[] | null
+}
+
+function walk(el: Element, parent: Matrix, ctx: WalkContext) {
+  const tag = el.tagName
+  const cls = el.getAttribute('class') ?? ''
+  if (cls.includes('placeholder')) return
+  const m = tag === 'svg' ? parent : multiply(parent, parseTransform(el.getAttribute('transform')))
+
+  if (tag === 'g' && /\bmeasure\b/.test(cls)) {
+    ctx.measure = ctx.scene.measures.length
+    const measure: Measure = { index: ctx.measure, page: ctx.page, x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity }
+    ctx.scene.measures.push(measure)
+    for (const child of Array.from(el.children)) walk(child, m, ctx)
+    if (!Number.isFinite(measure.x0)) ctx.scene.measures.pop()
+    return
+  }
+  if (tag === 'g' && /\bstaff\b/.test(cls) && ctx.measure >= 0) {
+    // staff lines are the strokes directly inside the staff group: they frame the bar
+    const measure = ctx.scene.measures[ctx.measure]
+    for (const child of Array.from(el.children)) {
+      const before = ctx.scene.lines.length
+      walk(child, m, ctx)
+      if (child.tagName !== 'path') continue
+      for (let i = before; i < ctx.scene.lines.length; i++) {
+        const l = ctx.scene.lines[i]
+        if (Math.abs(l.y0 - l.y1) > 0.5) continue
+        measure.x0 = Math.min(measure.x0, l.x0, l.x1)
+        measure.x1 = Math.max(measure.x1, l.x0, l.x1)
+        measure.y0 = Math.min(measure.y0, l.y0)
+        measure.y1 = Math.max(measure.y1, l.y0)
+      }
+    }
+    return
+  }
+
+  switch (tag) {
+    case 'use': {
+      const href = el.getAttribute('xlink:href') ?? el.getAttribute('href') ?? ''
+      const glyph = ctx.local.get(href.replace(/^#/, ''))
+      if (glyph !== undefined) {
+        const x = Number(el.getAttribute('x') ?? 0)
+        const y = Number(el.getAttribute('y') ?? 0)
+        ctx.scene.instances.push({ glyph, matrix: multiply(m, [1, 0, 0, 1, x, y]), measure: ctx.measure })
+      }
+      return
+    }
+    case 'path': {
+      const d = el.getAttribute('d') ?? ''
+      const stroke = Number(el.getAttribute('stroke-width') ?? 0)
+      const round = el.getAttribute('stroke-linecap') === 'round'
+      if (/^[\sMLml\d.,-]+$/.test(d) && stroke > 0) {
+        // straight segments: staff lines, stems, barlines, ledger lines
+        const nums = d.match(/[-+]?(?:\d*\.\d+|\d+\.?)/g)!.map(Number)
+        const width = stroke * scaleOf(m)
+        for (let i = 0; i + 3 < nums.length; i += 2) {
+          const [x0, y0] = apply(m, nums[i], nums[i + 1])
+          const [x1, y1] = apply(m, nums[i + 2], nums[i + 3])
+          ctx.scene.lines.push({ x0, y0, x1, y1, width, round })
+        }
+        return
+      }
+      addFill(ctx, flattenPath(d, WORLD_TOLERANCE), m)
+      if (stroke > 0) {
+        // a filled curve with an outline (ties, slurs): stroke its edge so the tips get their rounded thickness
+        for (const c of flattenPath(d, WORLD_TOLERANCE)) {
+          for (let i = 0; i + 3 < c.length; i += 2) {
+            const [x0, y0] = apply(m, c[i], c[i + 1])
+            const [x1, y1] = apply(m, c[i + 2], c[i + 3])
+            ctx.scene.lines.push({ x0, y0, x1, y1, width: stroke * scaleOf(m), round: true })
+          }
+        }
+      }
+      return
+    }
+    case 'polygon':
+    case 'polyline': {
+      const nums = (el.getAttribute('points') ?? '').split(/[\s,]+/).filter(Boolean).map(Number)
+      addFill(ctx, [nums], m)
+      return
+    }
+    case 'rect': {
+      const x = Number(el.getAttribute('x') ?? 0), y = Number(el.getAttribute('y') ?? 0)
+      const w = Number(el.getAttribute('width') ?? 0), h = Number(el.getAttribute('height') ?? 0)
+      addFill(ctx, [[x, y, x + w, y, x + w, y + h, x, y + h]], m)
+      return
+    }
+    case 'ellipse':
+    case 'circle': {
+      const cx = Number(el.getAttribute('cx') ?? 0), cy = Number(el.getAttribute('cy') ?? 0)
+      const r = Number(el.getAttribute('r') ?? 0)
+      const rx = Number(el.getAttribute('rx') ?? r), ry = Number(el.getAttribute('ry') ?? r)
+      const [x, y] = apply(m, cx, cy)
+      const s = scaleOf(m)
+      ctx.scene.dots.push({ cx: x, cy: y, rx: rx * s, ry: ry * s })
+      return
+    }
+    case 'text': {
+      addText(el, m, ctx)
+      return
+    }
+  }
+  for (const child of Array.from(el.children)) walk(child, m, ctx)
+}
+
+function addFill(ctx: WalkContext, contours: Contour[], m: Matrix) {
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity
+  const world = contours.map((c) => {
+    const out: number[] = []
+    for (let i = 0; i < c.length; i += 2) {
+      const [x, y] = apply(m, c[i], c[i + 1])
+      out.push(x, y)
+      minX = Math.min(minX, x); minY = Math.min(minY, y); maxX = Math.max(maxX, x); maxY = Math.max(maxY, y)
+    }
+    return out
+  })
+  if (world.length) ctx.scene.fills.push({ contours: world, bbox: [minX, minY, maxX, maxY], measure: ctx.measure })
+}
+
+function addText(el: Element, m: Matrix, ctx: WalkContext) {
+  // a label or direction is positioned on <text>; a page-head or -foot line (title, composer, copyright) on a
+  // <tspan class="rend"> inside it, one per line
+  const runs = el.hasAttribute('x')
+    ? [el]
+    : Array.from(el.querySelectorAll('tspan[x]')).filter((t) => !t.parentElement?.closest('tspan[x]'))
+  let italic = false
+  let bold = false
+  for (let p: Element | null = el; p; p = p.parentElement) {
+    const c = p.getAttribute('class') ?? ''
+    if (/\b(mNum|dir|dynam)\b/.test(c)) italic = true
+    if (/\b(tempo|reh|ending|fing)\b/.test(c)) bold = true
+  }
+  for (const run of runs) {
+    const text = (run.textContent ?? '').replace(/\s+/g, ' ').trim()
+    if (!text) continue
+    const sizes = [run, ...Array.from(run.querySelectorAll('[font-size]'))]
+      .map((t) => parseFloat(t.getAttribute('font-size') ?? '0'))
+      .filter((s) => s > 0)
+    const own = parseFloat(el.getAttribute('font-size') ?? '0')
+    const size = (sizes.length ? Math.max(...sizes) : own) * scaleOf(m)
+    const [x, y] = apply(m, Number(run.getAttribute('x') ?? 0), Number(run.getAttribute('y') ?? 0))
+    const styled = [run, ...Array.from(run.querySelectorAll('*'))]
+    const anchor = (run.getAttribute('text-anchor') ?? el.getAttribute('text-anchor') ?? 'start') as Text['anchor']
+    ctx.scene.texts.push({
+      x, y, text, size, anchor,
+      italic: italic || styled.some((t) => t.getAttribute('font-style') === 'italic'),
+      bold: bold || styled.some((t) => t.getAttribute('font-weight') === 'bold'),
+    })
+  }
+}

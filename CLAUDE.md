@@ -1,0 +1,54 @@
+# Segno
+
+Music software for players (strings, winds, brass, voice): a library of your parts, a music stand that reads them,
+and a practice partner that listens. It turns PDFs into real music (MusicXML) and draws it with its own WebGL renderer.
+
+Commands: `pnpm dev` (port 5230) · `pnpm typecheck` · `pnpm build`. Run `typecheck` before finishing any change.
+In dev, `window.hemiola` exposes `{ camera, scene, renderer }` for poking at the view from the console.
+
+## How it runs
+
+Like Golem Docs: free and local. Files sync across devices through the user's own storage (Google Drive and similar)
+or an optional file-sharing server. **No ai backend and no recognition server.** Everything that reads music runs on
+the device. Scans of old music are converted to MusicXML by the user's own ai (planned: skills for that), then
+imported.
+
+## Pipeline
+
+```
+PDF from notation software ──(glyph reader, planned TS port)──┐
+MusicXML file ────────────────────────────────────────────────┼─→ Verovio (layout) → scene → WebGL renderer
+Scan → user's own ai → MusicXML ──────────────────────────────┘
+```
+
+- `src/layout/verovio.ts` — MusicXML → laid-out SVG pages with Verovio (WebAssembly). The SVG is only an interchange
+  format; it never goes in the DOM.
+- `src/layout/paper.ts` — A4 or Letter: the user's setting (the menu top right, kept in localStorage), else the
+  scanned page's size (the MusicXML `<defaults>`), else the user's region.
+- `src/layout/credits.ts` — page text: the MusicXML `<credit>`s (title, composer, editor, copyright) placed where the
+  source page had them, scaled to the page, and page numbers (outer bottom corner, from page 2). Verovio only keeps
+  the room, through an empty figure of that height in its page head and foot.
+- `src/layout/scene.ts` — SVG → `Scene`: glyph outlines (shared, by SMuFL code point) and their instances, world-space
+  fills (beams, ties), lines, dots, text, and each bar's staff rectangle (`measures`). World units are Verovio's
+  (180 per staff space).
+- `src/geometry/` — `matrix.ts` (2D affine, SVG order), `path.ts` (SVG path → flattened contours, all commands).
+- `src/render/renderer.ts` — WebGL2. Glyphs and fills: stencil-then-cover nonzero fills from outlines, instanced per
+  glyph, so they stay sharp at any zoom (no atlas). Lines: instanced quads with a one-device-pixel minimum width.
+  Text: a 2D canvas over the GL canvas, same camera. Colors live in `THEME`.
+- `src/view/camera.ts` — reads like a music stand: pages sit side by side and the view fits one page, or a two-page
+  spread on a wide screen. Turns move one page (arrows, Page Up/Down, Space, edge tap, swipe, scroll). Pinch or
+  ctrl/⌘ + wheel zooms about the pointer and pans freely; the Fit page button (or Escape) fits the spread again.
+- `tools/pdf-reader-prototype/` — the Python glyph reader that proved the approach; the reference for the TS port.
+- `public/samples/` — test music. `koussevitzky-concerto-bass.musicxml` is the bass part read from the Trapkus edition
+  (CC BY 4.0) by the prototype.
+
+## Rules
+
+- Don't write an engraver: Verovio decides positions, Segno draws. If a layout is wrong, fix the MusicXML or the
+  Verovio options, not the renderer. The one exception is page text (`credits.ts`): Verovio's page head is a rigid
+  three-row grid that can't copy a real title page, and credits carry their own positions.
+- Glyphs are drawn from outlines, never from textures, so zoom never blurs them.
+- Practice feedback describes what happened (bars practised, where you hesitated, tempo); it doesn't grade.
+- [iankaroly/music-companion](https://github.com/iankaroly/music-companion) (MIT) is a reference for the listening
+  side (YIN worklet, `practice-runs.js`, `align-score.js`, `rhythm.js`). Borrow ideas or code with attribution; don't
+  fork it.

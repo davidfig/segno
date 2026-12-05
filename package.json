@@ -1,0 +1,20 @@
+{
+  "name": "segno",
+  "private": true,
+  "version": "0.0.1",
+  "type": "module",
+  "description": "Music for players: a library, a music stand and a practice partner. Reads PDFs into real music and draws it with WebGL.",
+  "scripts": {
+    "dev": "vite --port 5230 --strictPort",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --port 5231 --strictPort",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "typescript": "^7.0.2",
+    "vite": "^8.4.1"
+  },
+  "dependencies": {
+    "verovio": "^6.4.1"
+  }
+}
