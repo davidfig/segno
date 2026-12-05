@@ -106,7 +106,7 @@ async function show(xml: string) {
   camera.resize(stage.clientWidth, stage.clientHeight)
   camera.setPages(scene.pages)
   status.textContent = summary()
-  if (import.meta.env.DEV) Object.assign(window, { hemiola: { camera, scene, renderer } })
+  if (import.meta.env.DEV) Object.assign(window, { segno: { camera, scene, renderer } })
   console.info(
     `engraved in ${Math.round(engraved - started)} ms, scene in ${Math.round(performance.now() - engraved)} ms`,
   )

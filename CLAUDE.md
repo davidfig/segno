@@ -4,7 +4,7 @@ Music software for players (strings, winds, brass, voice): a library of your par
 and a practice partner that listens. It turns PDFs into real music (MusicXML) and draws it with its own WebGL renderer.
 
 Commands: `pnpm dev` (port 5230) · `pnpm typecheck` · `pnpm build`. Run `typecheck` before finishing any change.
-In dev, `window.hemiola` exposes `{ camera, scene, renderer }` for poking at the view from the console.
+In dev, `window.segno` exposes `{ camera, scene, renderer }` for poking at the view from the console.
 
 ## How it runs
 
