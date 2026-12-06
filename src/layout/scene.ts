@@ -388,7 +388,8 @@ const SMUFL_TEXT: Record<string, string> = {
 }
 
 function plainNotes(text: string): string {
-  return text.replace(/[-]/g, (c) => SMUFL_TEXT[c] ?? '')
+  // a dotted note's dot comes in its own run, so the SVG's whitespace sits between them: "♩ ." should read "♩."
+  return text.replace(/\s+(?=\uECB7)/g, '').replace(/[\uECA0-\uECB7]/g, (c) => SMUFL_TEXT[c] ?? '')
 }
 
 /** An element's text as drawn: without the <title> tooltips Verovio puts in some (a page head's "title" label). */
