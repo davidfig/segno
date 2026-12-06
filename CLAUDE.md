@@ -76,7 +76,9 @@ Scan → user's own ai → MusicXML ──────────────�
   found later by their abbreviations. LilyPond PDFs aren't read yet (pdf.js gives Emmentaler's glyph names shifted
   by one); scans get an error.
 - `src/layout/verovio.ts` — MusicXML → laid-out SVG pages with Verovio (WebAssembly). The SVG is only an interchange
-  format; it never goes in the DOM.
+  format; it never goes in the DOM. Line breaks: Verovio breaks lines itself, except that a file's encoded system break
+  is kept where the bar numbers start again, at a new study or movement (`section-breaks.ts`); other encoded breaks
+  are the maker's layout and go.
 - `src/layout/paper.ts` — A4 or Letter: the user's setting (Paper size in the Settings panel top right, kept in localStorage), else the
   scanned page's size (the MusicXML `<defaults>`), else the user's region.
 - `src/layout/bar-numbers.ts` — which bars show their number (Bar numbers in Settings, kept in localStorage): the start

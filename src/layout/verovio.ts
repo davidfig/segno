@@ -8,6 +8,7 @@
 import createVerovioModule from 'verovio/wasm'
 import { VerovioToolkit } from 'verovio/esm'
 import { readPageText, type PageText } from './credits'
+import { sectionBreaksOnly } from './section-breaks'
 import { readTimeline, type ScoreEvent } from '../practice/score'
 
 let toolkit: Promise<VerovioToolkit> | null = null
@@ -50,7 +51,9 @@ export async function engrave(musicxml: string, options: EngraveOptions = {}): P
     pageMarginTop: MARGIN,
     pageMarginBottom: MARGIN,
     adjustPageHeight: false,
-    breaks: 'auto',
+    // a new study or movement starts a new line (section-breaks.ts); Verovio breaks the other lines itself
+    breaks: 'smart',
+    breaksSmartSb: 0,
     // Segno always places the page head (credits.ts) and Verovio only keeps the room; 'auto' is the fallback should a
     // file somehow have none
     header: 'auto',
@@ -61,7 +64,7 @@ export async function engrave(musicxml: string, options: EngraveOptions = {}): P
     // each bar's number from the MusicXML on its SVG group (data-n), to match bars to what was read from a PDF
     svgAdditionalAttribute: ['measure@n'],
   })
-  if (!tk.loadData(musicxml)) throw new Error('Verovio could not read this MusicXML')
+  if (!tk.loadData(sectionBreaksOnly(musicxml))) throw new Error('Verovio could not read this MusicXML')
   const pageText = readPageText(musicxml, { width: pageWidth * 10, height: pageHeight * 10, margin: MARGIN * 10 })
   const original = tk.getMEI()
   const mei = withReservedRoom(original, pageText)
