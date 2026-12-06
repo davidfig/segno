@@ -95,7 +95,7 @@ stage.addEventListener('pointermove', (e) => {
   if (hit !== hovered) {
     hovered = hit
     updateOverlay()
-    if (!practice) status.textContent = hit ? barStatus(hit) : idleStatus()
+    if (!practice && !busyCount) status.textContent = hit ? barStatus(hit) : idleStatus()
   }
 })
 
@@ -153,6 +153,25 @@ camera.onTap = (x, y) => {
 
 function idleStatus() {
   return review ? review.summary : summary()
+}
+
+/** Steps the user is waiting on (reading a file, downloading, laying out); the status line spins while any run. */
+let busyCount = 0
+
+async function working<T>(text: string, work: () => Promise<T>): Promise<T> {
+  busyCount++
+  status.classList.add('busy')
+  status.textContent = text
+  // let the line paint before work that may hold the main thread (the PDF reader runs on it)
+  await new Promise<void>((done) => {
+    requestAnimationFrame(() => setTimeout(done))
+    setTimeout(done, 100)
+  })
+  try {
+    return await work()
+  } finally {
+    if (--busyCount === 0) status.classList.remove('busy')
+  }
 }
 
 // --- where each score event is on the page
@@ -472,8 +491,7 @@ let wholeScore = ''
 async function openPiece(next: Piece, previewXml?: string) {
   if (practice || listener.listening) stopListening(false)
   clearReview()
-  status.textContent = `Opening ${next.title}…`
-  const xml = previewXml ?? (await pieceSource(next))
+  const xml = previewXml ?? (await working(`Opening ${next.title}…`, () => pieceSource(next)))
   if (next.id !== piece?.id) {
     closeOriginal()
     originalCard.hidden = true
@@ -498,7 +516,7 @@ async function openFiles(files: File[]) {
   let first: Piece | null = null
   for (const file of files) {
     try {
-      const read = await readScore(file)
+      const read = await working(`Reading ${file.name}…`, () => readScore(file))
       const added = await addPiece(read.xml, file.name)
       if (read.original) await saveOriginal(added.id, read.original)
       else await removeOriginal(added.id) // the same piece again, now from MusicXML
@@ -620,7 +638,7 @@ const views = { mine: document.getElementById('mine-view')!, public: document.ge
 async function addFromPublic(v: CatalogueVersion, cat: Catalogue, part: string | null | undefined, xml?: string) {
   const work = cat.works.find((w) => w.id === v.work)
   const composer = cat.people.find((p) => p.id === work?.composers[0])
-  const added = await addPiece(xml ?? (await fetchVersion(v)), `${work?.title ?? v.id}.mxl`, {
+  const added = await addPiece(xml ?? (await working(`Downloading ${work?.title ?? v.id}…`, () => fetchVersion(v))), `${work?.title ?? v.id}.mxl`, {
     origin: { library: 'segno-public', work: v.work, version: v.id, rev: v.rev, sha256: v.sha256 },
     credit: pieceCredit(v),
     part,
@@ -642,9 +660,9 @@ const publicLibrary = publicView(async (v, cat, how, instrument) => {
     if (mine.id !== piece?.id) await openPiece(mine)
     return
   }
-  const xml = await fetchVersion(v)
-  const info = scoreInfo(xml, `${v.id}.mxl`)
   const work = cat.works.find((w) => w.id === v.work)
+  const xml = await working(`Downloading ${work?.title ?? v.id}…`, () => fetchVersion(v))
+  const info = scoreInfo(xml, `${v.id}.mxl`)
   const wanted = preferredPart(v, instrument)
   const look: Piece = {
     id: `public:${v.id}`,
@@ -727,7 +745,11 @@ window.addEventListener('drop', (e) => {
   if (files.length) openFiles(files).catch(fail)
 })
 
+/** Counts calls to show, so a layout that finishes after a newer one was asked for is dropped. */
+let showing = 0
+
 async function show(xml: string) {
+  const call = ++showing
   source = xml
   doubts = doubtfulBars(original, piece?.part ?? null)
   originalCard.hidden = true
@@ -735,7 +757,10 @@ async function show(xml: string) {
   const { paper, source: from } = choosePaper(paperSelect.value as PaperChoice, xml)
   // "Auto" says what it picked, and why
   paperSelect.setLabel('auto', from === 'setting' ? 'Auto' : `Auto (${paper.label}, from the ${from === 'score' ? 'score' : 'region'})`)
-  const engraved = await engrave(xml, { pageWidth: paper.width, pageHeight: paper.height })
+  const engraved = await working(`Laying out ${piece?.title ?? 'the music'}…`, () =>
+    engrave(xml, { pageWidth: paper.width, pageHeight: paper.height }),
+  )
+  if (!engraved || call !== showing) return
   const laidOut = performance.now()
   scene = buildScene(engraved.pages, { barNumbers: barNumbersSelect.value as BarNumbers })
   scene.texts.push(...placePageText(engraved.pageText, scene.pages, engraved.margin))

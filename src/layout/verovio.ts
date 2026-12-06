@@ -4,19 +4,14 @@
  * Verovio decides where the music goes; Segno draws it (src/render). The SVG is only an interchange format
  * between the two and is never put in the DOM. Page text (title, composer, copyright, page numbers) is placed by
  * Segno from the file's credits (src/layout/credits.ts); Verovio keeps the room for it.
+ *
+ * Verovio runs in a worker (verovio-worker.ts), so the stand stays live while a score is laid out; the steps that need
+ * the DOM (the page text and the room kept for it) run here.
  */
-import createVerovioModule from 'verovio/wasm'
-import { VerovioToolkit } from 'verovio/esm'
 import { readPageText, type PageText } from './credits'
 import { sectionBreaksOnly } from './section-breaks'
-import { readTimeline, type ScoreEvent } from '../practice/score'
-
-let toolkit: Promise<VerovioToolkit> | null = null
-
-function getToolkit(): Promise<VerovioToolkit> {
-  toolkit ??= createVerovioModule().then((module) => new VerovioToolkit(module))
-  return toolkit
-}
+import type { ScoreEvent } from '../practice/score'
+import type { WorkerRequest, WorkerResponse } from './verovio-worker'
 
 export interface EngraveOptions {
   /** Page size in Verovio pixels, tenths of a millimetre (world units are 10× these). A4 by default. */
@@ -38,40 +33,94 @@ const MARGIN = 120
 const MEI_NS = 'http://www.music-encoding.org/ns/mei'
 const SVG_NS = 'http://www.w3.org/2000/svg'
 
-export async function engrave(musicxml: string, options: EngraveOptions = {}): Promise<Engraved> {
-  const tk = await getToolkit()
+// --- the worker (verovio-worker.ts), started on first use
+
+let worker: Worker | null = null
+let nextId = 0
+const waiting = new Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void }>()
+
+type Request = WorkerRequest extends infer R ? (R extends WorkerRequest ? Omit<R, 'id'> : never) : never
+
+function ask<T>(req: Request): Promise<T> {
+  if (!worker) {
+    worker = new Worker(new URL('./verovio-worker.ts', import.meta.url), { type: 'module' })
+    worker.onmessage = (e: MessageEvent<WorkerResponse>) => {
+      const w = waiting.get(e.data.id)
+      waiting.delete(e.data.id)
+      if (e.data.error !== undefined) w?.reject(new Error(e.data.error))
+      else w?.resolve(e.data.result)
+    }
+    worker.onerror = (e) => {
+      const err = new Error(e.message || 'The layout worker failed')
+      for (const w of waiting.values()) w.reject(err)
+      waiting.clear()
+    }
+  }
+  const id = nextId++
+  return new Promise<T>((resolve, reject) => {
+    waiting.set(id, { resolve: resolve as (v: unknown) => void, reject })
+    worker!.postMessage({ ...req, id } as WorkerRequest)
+  })
+}
+
+// One layout at a time, since the toolkit holds one score. A request made while one runs waits; a newer one replaces
+// it, and the one replaced resolves to null (nobody wants a layout for settings already changed again).
+let running: Promise<unknown> | null = null
+let queued: { run: () => void; drop: () => void } | null = null
+
+/**
+ * MusicXML → laid-out pages, off the main thread. Resolves to null when a later call has replaced this one before it
+ * started.
+ */
+export function engrave(musicxml: string, options: EngraveOptions = {}): Promise<Engraved | null> {
+  return new Promise<Engraved | null>((resolve, reject) => {
+    const run = () => {
+      const job = layOut(musicxml, options).then(resolve, reject)
+      running = job.finally(() => {
+        running = null
+        const next = queued
+        queued = null
+        next?.run()
+      })
+    }
+    if (!running) return run()
+    queued?.drop()
+    queued = { run, drop: () => resolve(null) }
+  })
+}
+
+async function layOut(musicxml: string, options: EngraveOptions): Promise<Engraved> {
   const pageWidth = options.pageWidth ?? 2100
   const pageHeight = options.pageHeight ?? 2970
-  tk.setOptions({
-    font: 'Bravura',
-    pageWidth,
-    pageHeight,
-    pageMarginLeft: MARGIN,
-    pageMarginRight: MARGIN,
-    pageMarginTop: MARGIN,
-    pageMarginBottom: MARGIN,
-    adjustPageHeight: false,
-    // a new study or movement starts a new line (section-breaks.ts); Verovio breaks the other lines itself
-    breaks: 'smart',
-    breaksSmartSb: 0,
-    // Segno always places the page head (credits.ts) and Verovio only keeps the room; 'auto' is the fallback should a
-    // file somehow have none
-    header: 'auto',
-    footer: 'auto',
-    // room under the head for the first system's bar numbers (the default, one staff space, lets them touch)
-    bottomMarginHeader: 6,
-    mnumInterval: 1,
-    // each bar's number from the MusicXML on its SVG group (data-n), to match bars to what was read from a PDF
-    svgAdditionalAttribute: ['measure@n'],
+  const original = await ask<string>({
+    type: 'load',
+    musicxml: sectionBreaksOnly(musicxml),
+    options: {
+      font: 'Bravura',
+      pageWidth,
+      pageHeight,
+      pageMarginLeft: MARGIN,
+      pageMarginRight: MARGIN,
+      pageMarginTop: MARGIN,
+      pageMarginBottom: MARGIN,
+      adjustPageHeight: false,
+      // a new study or movement starts a new line (section-breaks.ts); Verovio breaks the other lines itself
+      breaks: 'smart',
+      breaksSmartSb: 0,
+      // Segno always places the page head (credits.ts) and Verovio only keeps the room; 'auto' is the fallback should
+      // a file somehow have none
+      header: 'auto',
+      footer: 'auto',
+      // room under the head for the first system's bar numbers (the default, one staff space, lets them touch)
+      bottomMarginHeader: 6,
+      mnumInterval: 1,
+      // each bar's number from the MusicXML on its SVG group (data-n), to match bars to what was read from a PDF
+      svgAdditionalAttribute: ['measure@n'],
+    },
   })
-  if (!tk.loadData(sectionBreaksOnly(musicxml))) throw new Error('Verovio could not read this MusicXML')
   const pageText = readPageText(musicxml, { width: pageWidth * 10, height: pageHeight * 10, margin: MARGIN * 10 })
-  const original = tk.getMEI()
   const mei = withReservedRoom(original, pageText)
-  if (mei && !tk.loadData(mei)) throw new Error('Verovio could not read its own MEI')
-  const pages: string[] = []
-  for (let i = 1; i <= tk.getPageCount(); i++) pages.push(tk.renderToSVG(i))
-  const timeline = readTimeline(tk, mei ?? original)
+  const { pages, timeline } = await ask<{ pages: string[]; timeline: ScoreEvent[] }>({ type: 'render', mei, original })
   return { pages, pageText, margin: MARGIN * 10, timeline }
 }
 

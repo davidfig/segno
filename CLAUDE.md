@@ -76,9 +76,11 @@ Scan → user's own ai → MusicXML ──────────────�
   found later by their abbreviations. LilyPond PDFs aren't read yet (pdf.js gives Emmentaler's glyph names shifted
   by one); scans get an error.
 - `src/layout/verovio.ts` — MusicXML → laid-out SVG pages with Verovio (WebAssembly). The SVG is only an interchange
-  format; it never goes in the DOM. Line breaks: Verovio breaks lines itself, except that a file's encoded system break
-  is kept where the bar numbers start again, at a new study or movement (`section-breaks.ts`); other encoded breaks
-  are the maker's layout and go.
+  format; it never goes in the DOM. Verovio itself runs in a worker (`verovio-worker.ts`: load, render, timeline), so
+  the stand stays live during a layout; steps that need the DOM (page text, the room kept for it) stay on the main
+  thread. One layout runs at a time, and a newer request replaces one still waiting (`engrave` resolves it to null).
+  Line breaks: Verovio breaks lines itself, except that a file's encoded system break is kept where the bar numbers
+  start again, at a new study or movement (`section-breaks.ts`); other encoded breaks are the maker's layout and go.
 - `src/layout/paper.ts` — A4 or Letter: the user's setting (Paper size in the Settings panel top right, kept in localStorage), else the
   scanned page's size (the MusicXML `<defaults>`), else the user's region.
 - `src/layout/bar-numbers.ts` — which bars show their number (Bar numbers in Settings, kept in localStorage): the start
@@ -91,6 +93,9 @@ Scan → user's own ai → MusicXML ──────────────�
 - `src/layout/scene.ts` — SVG → `Scene`: glyph outlines (shared, by SMuFL code point) and their instances, world-space
   fills (beams, ties), lines, dots, text, and each bar's staff rectangle (`measures`). World units are Verovio's
   (180 per staff space).
+- `src/ui/select.ts` — `<segno-select>`, Segno's own drop-down (button + listbox popover, full keyboard and
+  type-ahead), used instead of `<select>` everywhere so it looks and works the same in every browser and on phones.
+  Use it for any new picker; options from code go through `setOptions`, and `change` fires only when the user picks.
 - `src/geometry/` — `matrix.ts` (2D affine, SVG order), `path.ts` (SVG path → flattened contours, all commands).
 - `src/render/renderer.ts` — WebGL2. Glyphs and fills: stencil-then-cover nonzero fills from outlines, instanced per
   glyph, so they stay sharp at any zoom (no atlas). Lines: instanced quads with a one-device-pixel minimum width.
