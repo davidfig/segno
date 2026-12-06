@@ -7,6 +7,7 @@
  * played notes are aligned against the whole score, and ties go to the place nearest where it was (or to the page in
  * view). Every jump starts a new pass, which the review compares with the score separately.
  */
+import { similarity, template, type Chroma } from './chroma'
 import type { ScoreEvent } from './score'
 import type { PlayedNote } from './segmenter'
 
@@ -34,6 +35,16 @@ const SKIP_COST = 0.5
 // tracker missed would put the follower a note behind for good. Skipping costs less then, since timing vouches for
 // it, and the timing cost is capped so a pause, rubato or a late note never outweighs the pitch.
 const TIMED_SKIP_COST = 0.2
+// …rising after a held note, to this at most. A narrow window: over the 0.21 that rubato on a held note can make
+// between two like events a 16th apart (the first is right), under the 0.3 by which an event long past (left out)
+// outweighs the next one come early
+const LONG_SKIP_COST = 0.25
+const SKIP_EARLY = 0.15 // quarters (per quarter since the last match) an event passed over may still be from due
+// the note's chromagram against what each candidate should sound like (its notes and their harmonics), relative to the
+// best fit among them: under a pedal (every double stop in bar 131 has a G) the pitch the tracker hears fits every
+// event alike, but the chromagram sees both notes, and tells G with B♭ from G with D
+const CHROMA_COST = 3
+const CHROMA_CAP = 0.7 // …at most: enough to choose between neighbours, not to justify jumping several events ahead
 const TIME_COST = 2 // per quarter note between where the beat says and the event
 const MAX_TIME_COST = 0.6
 const STAY_COST = 0.8 // the same event again: a re-attack the score doesn't have
@@ -58,6 +69,7 @@ export class Follower {
   hint: () => { first: number; last: number } | null = () => null
 
   private pcs: number[][]
+  private templates: Chroma[]
   private recent: { pc: number; time: number }[] = []
   private unmatched = 0
   /** Notes since the last one that matched, and when the first of them started. */
@@ -71,6 +83,7 @@ export class Follower {
   constructor(timeline: ScoreEvent[]) {
     this.timeline = timeline
     this.pcs = timeline.map((e) => eventPitchClasses(e.midi))
+    this.templates = timeline.map((e) => template(e.midi))
     const last = timeline[timeline.length - 1]
     this.secondsPerQuarter = last && last.q > 0 ? last.ms / 1000 / last.q : 0.5
   }
@@ -83,7 +96,7 @@ export class Follower {
     if (this.sinceMatch++ === 0) this.unmatchedFrom = note.start
 
     if (this.locked) {
-      const step = this.stepFrom(this.position, pc, note.start)
+      const step = this.stepFrom(this.position, pc, note.start, note.chroma, Math.min(1, this.unmatched))
       if (step !== null) {
         this.unmatched = 0
         this.sinceMatch = 0
@@ -153,16 +166,33 @@ export class Follower {
   }
 
   /** The best place for a note starting just after `from` at `time`, or null when nothing ahead fits. */
-  private stepFrom(from: number, pc: number, time: number): number | null {
+  /**
+   * `played` notes went by unplaced since `from` (heard as no event near enough): the last one most likely was the next
+   * event, misheard, so one event is passed over for nothing. More than one isn't: a run of unplaced notes is as likely
+   * noise, or the player somewhere else, which relocating settles.
+   */
+  private stepFrom(from: number, pc: number, time: number, chroma?: Chroma, played = 0): number | null {
     const timed = from >= 0 && this.matches.length >= TEMPO_MATCHES / 2
     const due = timed ? this.timeline[from].q + (time - this.matchedAt) / this.secondsPerQuarter : 0
-    const late = (k: number) => (timed ? Math.min(MAX_TIME_COST, TIME_COST * Math.abs(this.timeline[k].q - due)) : 0)
-    const skip = timed ? TIMED_SKIP_COST : SKIP_COST
+    // the beat's guess drifts with the time since the last match (rubato on a held note), so it's held to that: off by
+    // a quarter after a 16th is a lot, after a note held two beats it isn't
+    const since = timed ? Math.max(1, due - this.timeline[from].q) : 1
+    const late = (k: number) =>
+      timed ? Math.min(MAX_TIME_COST, (TIME_COST * Math.abs(this.timeline[k].q - due)) / since) : 0
+    // …and a skip is cheapest while the beat is a good guess, dearer after a held note
+    const skip = timed ? Math.min(LONG_SKIP_COST, TIMED_SKIP_COST * since) : SKIP_COST
+    const last = Math.min(this.timeline.length - 1, from + AHEAD)
+    const fits = new Map<number, number>()
+    if (chroma && chroma.some((v) => v > 0)) for (let k = Math.max(0, from); k <= last; k++) fits.set(k, similarity(chroma, this.templates[k]))
+    const bestFit = fits.size ? Math.max(...fits.values()) : 0
+    const unlike = (k: number) => (fits.size ? Math.min(CHROMA_CAP, CHROMA_COST * (bestFit - fits.get(k)!)) : 0)
     let best: number | null = null
     let bestCost = ACCEPT
-    if (from >= 0 && this.pcs[from].includes(pc)) [best, bestCost] = [from, STAY_COST + late(from)]
-    for (let k = from + 1; k <= Math.min(this.timeline.length - 1, from + AHEAD); k++) {
-      const cost = pitchCost(pc, this.pcs[k]) + skip * (k - from - 1) + late(k)
+    if (from >= 0 && this.pcs[from].includes(pc)) [best, bestCost] = [from, STAY_COST + late(from) + unlike(from)]
+    for (let k = from + 1; k <= last; k++) {
+      // a skip passes over notes that went by unheard, and that takes time: never over an event not yet due
+      if (timed && k > from + 1 && this.timeline[k - 1].q > due + SKIP_EARLY * since) break
+      const cost = pitchCost(pc, this.pcs[k]) + skip * Math.max(0, k - from - 1 - played) + late(k) + unlike(k)
       if (cost < bestCost) [best, bestCost] = [k, cost]
     }
     return best
@@ -289,6 +319,21 @@ export function eventPitchClasses(midi: number[]): number[] {
     if (p && high > low) pcs.add(pitchClass(Math.round(low - 12 * Math.log2(p))))
   }
   return [...pcs]
+}
+
+/**
+ * The pitch class a pitch tracker would hear for two pitch classes sounding together, strongest first: the
+ * fundamental they share, where that is the same whichever is on top (thirds, fourths, fifths, sixths, octaves);
+ * otherwise (seconds, sevenths, a semitone, a tritone) the stronger one.
+ */
+export function pairPitchClass(strong: number, other: number): number {
+  const shared = (low: number, high: number) => {
+    const p = LOW_RATIO[(((high - low) % 12) + 12) % 12]
+    return p ? pitchClass(Math.round(low - 12 * Math.log2(p))) : null
+  }
+  const up = shared(strong, other + 12)
+  const down = shared(other, strong + 12)
+  return up !== null && up === down ? up : strong
 }
 
 /** Semitones between a pitch class and the nearest of an event's, 0–6. */

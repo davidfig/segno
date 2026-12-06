@@ -3,10 +3,37 @@
 Music software for players (strings, winds, brass, voice): a library of your parts, a music stand that reads them,
 and a practice partner that listens. It turns PDFs into real music (MusicXML) and draws it with its own WebGL renderer.
 
-Commands: `pnpm dev` (port 5240) · `pnpm typecheck` · `pnpm build` · `pnpm practice:check`. Run `typecheck` before
-finishing any change, and `practice:check` after any change under `src/practice/`.
+## Shipping: move fast
+
+At this stage nobody but David uses the live app (segno.band), and David often checks it from another computer where
+local dev servers can't be seen. So **ship every change as soon as it works**, without asking: commit everything
+outstanding in the checkout (all files, including other sessions' work — this repo commits it all together), push to
+`main`, and deploy with `pnpm deploy` (wrangler builds, typechecks and uploads). Then say it's live. Don't hold changes
+back for review; if something breaks, fix it forward in the next ship. (This overrides the usual "only commit your own
+files" and "ask before committing" rules, for this repo only.)
+
+Commands: `pnpm dev` (port 5240) · `pnpm typecheck` · `pnpm build` · `pnpm practice:suite` · `pnpm practice:check` ·
+`pnpm practice:listen` · `pnpm pdf:check`. Run `typecheck` before finishing any change, and `practice:suite` after any change under
+`src/practice/`: it must pass, and when a change makes things better, `practice:suite --update` keeps the gains.
+- `practice:suite [filter] [--update]` — practice:check on 18 cases (passages clean and rough, two tempos, skips
+  (some next to the same note again) and wrong double stops), in parallel, against `tools/practice-baseline.json`.
+- `practice:check [fromBar toBar jumpAfter jumpTo [seed [secondsPerQuarter]]]` — a synthetic take with planted
+  mistakes, held against what was put in. `ROUGH=all` (or `ROUGH=echo,detune,…`) makes it sound more like real playing
+  (see `Roughness` in `synth.ts`); `LEAVE=567,601` also leaves out those events, `WRONG=571,590` plays them wrong;
+  `WRITE=take.wav` saves the audio. To see why: `MISSES=1` (notes not heard near their onsets, with their frames),
+  `EXTRAS=1` (heard notes nothing was played for), `HEARD=1.2-1.9` (notes and frames in that stretch, seconds),
+  `TRACE=26-28` (each event in those bars, when it was played and what the review paired with it), `WRONGMOVES=1`
+  (each place the follower got wrong), `FLUXSTATS=1`. Zsh doesn't split `$args` in a loop: use `${=args}`.
+- `pdf:check score.pdf ["Contrabass,Cb." | "*"] [first last]` — reads a notation-software PDF with `src/pdf` and
+  prints every bar exactly as the Python prototype does, so the two can be diffed (`OUT=x.musicxml` writes the
+  MusicXML). After any change under `src/pdf/`, run it on `tools/pdf-reader-prototype/samples/` and check the bar
+  counts in that folder's README still hold.
+- `practice:listen <recording> [fromBar toBar]` — a real recording (WAV, or a phone's m4a via afconvert/ffmpeg)
+  through the same pipeline; reports what it heard, where it followed, and the review. No answer key.
+
 In dev, `window.segno` exposes `{ camera, scene, renderer, timeline, listener, demo }` for poking at the view from the
-console; `segno.demo(fromBar, toBar, jumpAfter, jumpTo)` plays a synthetic take (no jump unless given, except in the default bars 18–40).
+console; `segno.demo(fromBar, toBar, jumpAfter, jumpTo)` plays a synthetic take of the piece on the stand (by default
+its first 20 bars; in the sample, bars 18–40 with a jump from 30 back to 26).
 
 ## How it runs
 
@@ -18,17 +45,46 @@ imported.
 ## Pipeline
 
 ```
-PDF from notation software ──(glyph reader, planned TS port)──┐
+PDF from notation software ──(glyph reader, src/pdf)──────────┐
 MusicXML file ────────────────────────────────────────────────┼─→ Verovio (layout) → scene → WebGL renderer
 Scan → user's own ai → MusicXML ──────────────────────────────┘
 ```
 
+- `src/library/` — the scores the user opens. `score-file.ts` reads a dropped or chosen file (.musicxml, .xml, or
+  compressed .mxl through `zip.ts`, or a PDF from notation software through `src/pdf`, loaded only then; other
+  notation-program files get a message saying what to export), its title,
+  composer and parts, and `onePart` cuts a score down to the part being read (the name moves to the page head, as on a
+  printed part). `library.ts` keeps every score opened in IndexedDB with the part chosen, and reopens the last one; the
+  sample is always there. The Library button top left opens the list; the part picker beside it shows for a score with
+  more than one part. The panel's **Public library** tab (`public-view.ts`, `public-library.ts`) searches the public
+  domain catalogue at library.segno.band (built from `../segno-library`) on the device. **Open** puts a version on the
+  stand without saving it (a `preview` piece, held in memory; the top bar then offers "Add to My library"); **Add**
+  adds it as an ordinary piece with its `origin` and the credit its licence asks for, written into the MusicXML
+  (`<rights>` and the rights line at the foot of the page). `localStorage['segno.libraryUrl']` points one browser at a local copy
+  (`pnpm dev` in segno-library serves it on port 5250).
+  A piece read from a PDF keeps the PDF (`originals.ts`, its own IndexedDB database) with where each bar came from
+  and what didn't add up in it. The stand tints those bars (matched by MusicXML bar number, which Verovio puts on each
+  bar as `data-n`), counts them in the status line, and a tap on one shows it cut from the PDF
+  (`src/view/original-bar.ts`).
+- `src/pdf/` — the glyph reader: a PDF exported from notation software → MusicXML, exactly, with no recognition
+  model, ported from `tools/pdf-reader-prototype/vecread.py` (keep the two in step; its README says what it handles).
+  `page.ts` runs pdf.js's operator list through a small graphics state into glyphs, painted paths and text runs, in
+  PyMuPDF's coordinates (points, y down); `fonts.ts` names music glyphs as SMuFL (SMuFL fonts as they are; Finale's
+  and Sibelius's Sonata-layout fonts through MacRoman); `staves.ts` finds staves, bars, stems, beams and ties;
+  `read.ts` reads the bars; `musicxml.ts` writes them, with page 1's text as positioned credits. `index.ts` decides
+  the parts: a PDF whose staves aren't joined into systems is one part; a score's parts are the staff names on page 1,
+  found later by their abbreviations. LilyPond PDFs aren't read yet (pdf.js gives Emmentaler's glyph names shifted
+  by one); scans get an error.
 - `src/layout/verovio.ts` — MusicXML → laid-out SVG pages with Verovio (WebAssembly). The SVG is only an interchange
   format; it never goes in the DOM.
-- `src/layout/paper.ts` — A4 or Letter: the user's setting (the menu top right, kept in localStorage), else the
+- `src/layout/paper.ts` — A4 or Letter: the user's setting (Paper size in the Settings panel top right, kept in localStorage), else the
   scanned page's size (the MusicXML `<defaults>`), else the user's region.
+- `src/layout/bar-numbers.ts` — which bars show their number (Bar numbers in Settings, kept in localStorage): the start
+  of each line by default, or also every 5th or 10th bar, or every bar. Verovio numbers every bar; `buildScene` drops
+  the rest.
 - `src/layout/credits.ts` — page text: the MusicXML `<credit>`s (title, composer, editor, copyright) placed where the
-  source page had them, scaled to the page, and page numbers (outer bottom corner, from page 2). Verovio only keeps
+  source page had them, scaled to the page, and page numbers (outer bottom corner, from page 2). A file with no
+  positioned credits (most exports) gets a plain head from its titles and creators. Verovio only keeps
   the room, through an empty figure of that height in its page head and foot.
 - `src/layout/scene.ts` — SVG → `Scene`: glyph outlines (shared, by SMuFL code point) and their instances, world-space
   fills (beams, ties), lines, dots, text, and each bar's staff rectangle (`measures`). World units are Verovio's
@@ -47,11 +103,19 @@ Scan → user's own ai → MusicXML ──────────────�
     AudioNode, downsampled to ~24 kHz → `session.ts`, which runs `pitch-tracker.ts` (YIN, `yin.ts`, ported from
     music-companion) → `segmenter.ts` (frames → played notes) → `follower.ts` (live position, passes) and, on Stop,
     `review.ts` (per-pass alignment → not heard, a different note, intonation, rhythm).
+  - `chroma.ts` — each frame's energy per note name. Where YIN isn't sure (two notes a little out of tune with each
+    other), the segmenter names the frame from its two strongest note names; the follower and the review compare a
+    note's chromagram with what each event should sound like, which tells double stops over a pedal apart. It also
+    gives each frame's spectral flux (new energy across the spectrum): the segmenter splits a note at a flux onset
+    when the pitch holds after it, which catches a quick re-bow on the same note that the level hardly dips for, and
+    starts each note at the onset just before it (YIN hears a note some 40 ms late), so the timing the follower and
+    the review lean on is even.
   - Pitches compare as pitch classes (a bass reads an octave down); a double stop also matches the fundamental its two
     notes share, which is what YIN hears.
   - `synth.ts` — a synthetic bass take with planted mistakes, for `tools/practice-check.ts` (Node, via
     `tools/ts-hook.mjs`) and the dev-only Demo take button.
-- `tools/pdf-reader-prototype/` — the Python glyph reader that proved the approach; the reference for the TS port.
+- `tools/pdf-reader-prototype/` — the Python glyph reader that proved the approach and the reference for `src/pdf`;
+  `samples/` holds public-domain test parts (MuseScore 4, Finale).
 - `public/samples/` — test music. `koussevitzky-concerto-bass.musicxml` is the bass part read from the Trapkus edition
   (CC BY 4.0) by the prototype.
 

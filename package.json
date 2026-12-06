@@ -10,14 +10,20 @@
     "build": "pnpm typecheck && vite build",
     "preview": "vite preview --port 5241 --strictPort",
     "typecheck": "tsc --noEmit && tsc -p tools",
-    "practice:check": "node --import ./tools/ts-hook.mjs tools/practice-check.ts"
+    "practice:check": "node --import ./tools/ts-hook.mjs tools/practice-check.ts",
+    "practice:listen": "node --import ./tools/ts-hook.mjs tools/practice-listen.ts",
+    "practice:suite": "node --import ./tools/ts-hook.mjs tools/practice-suite.ts",
+    "pdf:check": "node --import ./tools/ts-hook.mjs tools/pdf-check.ts",
+    "deploy": "wrangler deploy"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
     "typescript": "^7.0.2",
-    "vite": "^8.4.1"
+    "vite": "^8.4.1",
+    "wrangler": "^4.171.0"
   },
   "dependencies": {
+    "pdfjs-dist": "^6.5.438",
     "verovio": "^6.4.1"
   }
 }

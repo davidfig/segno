@@ -1,5 +1,8 @@
+import './ui/select'
+import type { SegnoSelect } from './ui/select'
 import { engrave } from './layout/verovio'
 import { placePageText } from './layout/credits'
+import { saveBarNumbers, savedBarNumbers, type BarNumbers } from './layout/bar-numbers'
 import { choosePaper, savedPaperChoice, savePaperChoice, type PaperChoice } from './layout/paper'
 import { buildScene, type Measure, type NotePlace, type Scene } from './layout/scene'
 import { Renderer, THEME, type Disc, type Highlight, type Label } from './render/renderer'
@@ -8,15 +11,19 @@ import { Listener, type Source } from './practice/listener'
 import type { FindingKind, Review } from './practice/review'
 import type { ScoreEvent } from './practice/score'
 import type { PracticeSession } from './practice/session'
-
-const SAMPLE = '/samples/koussevitzky-concerto-bass.musicxml'
+import { addPiece, lastPiece, listPieces, pieceSource, removePiece, touchPiece, type Piece } from './library/library'
+import { onePart, readScore, scoreInfo } from './library/score-file'
+import { doubtfulBars, getOriginal, removeOriginal, saveOriginal, type BarSource, type Original } from './library/originals'
+import { closeOriginal, drawOriginalBar } from './view/original-bar'
+import { fetchVersion, pieceCredit, preferredPart, type Catalogue, type CatalogueVersion } from './library/public-library'
+import { publicView } from './library/public-view'
 
 const stage = document.getElementById('stage')!
 const status = document.getElementById('status')!
 const resetButton = document.getElementById('reset')!
 const listenButton = document.getElementById('listen') as HTMLButtonElement
 const demoButton = document.getElementById('demo') as HTMLButtonElement
-const paperSelect = document.getElementById('paper') as HTMLSelectElement
+const paperSelect = document.getElementById('paper') as SegnoSelect
 const reviewPanel = document.getElementById('review')!
 const reviewSummary = document.getElementById('review-summary')!
 const reviewPlaces = document.getElementById('review-places')!
@@ -31,6 +38,9 @@ let dirty = true
 let scene: Scene | null = null
 let timeline: ScoreEvent[] = []
 let hovered: Measure | null = null
+/** The PDF the piece on the stand was read from, if it was, and the bars of the part shown that may be wrong. */
+let original: Original | null = null
+let doubts = new Map<string, BarSource[]>()
 let pageFade: number[] = []
 let lastFrame = performance.now()
 
@@ -85,13 +95,60 @@ stage.addEventListener('pointermove', (e) => {
   if (hit !== hovered) {
     hovered = hit
     updateOverlay()
-    if (!practice) status.textContent = hit ? `Bar ${hit.index + 1}` : idleStatus()
+    if (!practice) status.textContent = hit ? barStatus(hit) : idleStatus()
   }
 })
 
 function summary() {
   if (!scene) return ''
-  return `${scene.measures.length} bars · ${scene.pages.length} pages · ${scene.instances.length} glyphs`
+  const count = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`
+  const doubtful = scene.measures.filter((m) => doubts.has(m.n)).length
+  return `${count(scene.measures.length, 'bar')} · ${count(scene.pages.length, 'page')} · ${count(scene.instances.length, 'glyph')}` +
+    (doubtful ? ` · ${doubtful} may be misread` : '')
+}
+
+function barStatus(m: Measure) {
+  const why = doubts.get(m.n)
+  return why ? `Bar ${m.n || m.index + 1} may be misread: ${why.flatMap((b) => b.warn).join('; ')} · tap to see the original` : `Bar ${m.index + 1}`
+}
+
+// --- bars that may be misread (read from a PDF), and the original beside them
+
+const originalCard = document.createElement('aside')
+originalCard.id = 'original'
+originalCard.hidden = true
+document.body.append(originalCard)
+
+/** Show a bar as it was printed, in a card at the foot of the stand. */
+async function showOriginal(m: Measure) {
+  const bars = doubts.get(m.n)
+  if (!original || !bars) return
+  const head = document.createElement('header')
+  const title = document.createElement('h2')
+  title.textContent = `Bar ${m.n} as printed`
+  const close = document.createElement('button')
+  close.type = 'button'
+  close.textContent = '×'
+  close.setAttribute('aria-label', 'Close')
+  close.addEventListener('click', () => (originalCard.hidden = true))
+  head.append(title, close)
+  const why = document.createElement('p')
+  why.textContent = `Segno read this bar as not adding up (${bars.flatMap((b) => b.warn).join('; ')}). Here it is in the PDF it came from.`
+  const width = Math.min(560, window.innerWidth - 56)
+  const pdf = original.pdf
+  const canvases = await Promise.all(bars.map((b) => drawOriginalBar(pdf, b, width)))
+  if (original?.pdf !== pdf) return // another piece went on the stand meanwhile
+  originalCard.replaceChildren(head, why, ...canvases)
+  originalCard.hidden = false
+}
+
+camera.onTap = (x, y) => {
+  if (!scene || !doubts.size) return false
+  const [wx, wy] = camera.toWorld(x, y)
+  const hit = scene.measures.find((m) => doubts.has(m.n) && wx >= m.x0 && wx <= m.x1 && wy >= m.y0 - HOVER_PAD && wy <= m.y1 + HOVER_PAD)
+  if (!hit) return false
+  showOriginal(hit).catch(fail)
+  return true
 }
 
 function idleStatus() {
@@ -185,6 +242,7 @@ function updateOverlay() {
   const barRect = (m: Measure, color?: string, alpha?: number): Highlight => ({
     x0: m.x0, y0: m.y0 - HOVER_PAD, x1: m.x1, y1: m.y1 + HOVER_PAD, color, alpha,
   })
+  for (const m of scene.measures) if (doubts.has(m.n)) rects.push(barRect(m, THEME.doubt, 0.14))
   if (hovered) rects.push(barRect(hovered))
   const followed = followIndex !== null ? places[followIndex] : null
   if (followed?.measure) rects.push(barRect(followed.measure, THEME.follow, 0.12))
@@ -380,25 +438,306 @@ document.getElementById('review-clear')!.addEventListener('click', () => {
 
 let source = ''
 
+const barNumbersSelect = document.getElementById('bar-numbers') as SegnoSelect
+barNumbersSelect.value = savedBarNumbers()
+barNumbersSelect.addEventListener('change', () => {
+  saveBarNumbers(barNumbersSelect.value as BarNumbers)
+  if (source) show(source).catch(fail)
+})
+
 paperSelect.value = savedPaperChoice()
 paperSelect.addEventListener('change', () => {
   savePaperChoice(paperSelect.value as PaperChoice)
   if (source) show(source).catch(fail)
 })
 
-async function load(url: string) {
-  return show(await (await fetch(url)).text())
+// --- the library: which score is on the stand, and opening others
+
+const libraryPanel = document.getElementById('library')!
+const libraryButton = document.getElementById('library-button') as HTMLButtonElement
+const libraryError = document.getElementById('library-error')!
+const piecesList = document.getElementById('pieces')!
+const partSelect = document.getElementById('part') as SegnoSelect
+const fileInput = document.getElementById('file-input') as HTMLInputElement
+const dropOverlay = document.getElementById('drop')!
+
+let piece: Piece | null = null
+/** The public-library version on the stand when it was opened without adding it, so it can still be added. */
+let previewing: { v: CatalogueVersion; cat: Catalogue; instrument?: string } | null = null
+const addPreviewButton = document.getElementById('add-preview') as HTMLButtonElement
+/** The piece's whole MusicXML, every part in it. */
+let wholeScore = ''
+
+/** Put a piece on the stand, in the part last read from it. */
+async function openPiece(next: Piece, previewXml?: string) {
+  if (practice || listener.listening) stopListening(false)
+  clearReview()
+  status.textContent = `Opening ${next.title}…`
+  const xml = previewXml ?? (await pieceSource(next))
+  if (next.id !== piece?.id) {
+    closeOriginal()
+    originalCard.hidden = true
+    original = next.builtIn || next.preview ? null : await getOriginal(next.id)
+  }
+  if (!next.parts.length) next.parts = scoreInfo(xml, next.fileName).parts
+  if (next.parts.length && !next.parts.some((p) => p.id === next.part)) next.part = next.parts[0].id
+  piece = next
+  wholeScore = xml
+  if (!next.preview) previewing = null
+  addPreviewButton.hidden = !next.preview
+  showParts()
+  await show(next.parts.length > 1 && next.part ? onePart(xml, next.part) : xml)
+  await touchPiece(next)
+  await showLibrary()
 }
+
+/** Scores the user opened or dropped: each goes into the library, and the first onto the stand. */
+async function openFiles(files: File[]) {
+  libraryError.hidden = true
+  const problems: string[] = []
+  let first: Piece | null = null
+  for (const file of files) {
+    try {
+      const read = await readScore(file)
+      const added = await addPiece(read.xml, file.name)
+      if (read.original) await saveOriginal(added.id, read.original)
+      else await removeOriginal(added.id) // the same piece again, now from MusicXML
+      if (added.id === piece?.id) piece = null // reopen it, original and all
+      first ??= added
+    } catch (err) {
+      problems.push(err instanceof Error ? err.message : String(err))
+    }
+  }
+  if (problems.length) {
+    libraryError.textContent = problems.join('\n')
+    libraryError.hidden = false
+    libraryPanel.hidden = false
+  }
+  if (first) {
+    await openPiece(first)
+    if (!problems.length) libraryPanel.hidden = true
+  } else {
+    await showLibrary()
+  }
+}
+
+function showParts() {
+  const parts = piece?.parts ?? []
+  partSelect.hidden = parts.length < 2
+  partSelect.setOptions(
+    parts.map((p) => ({ value: p.id, label: p.name })),
+    piece?.part ?? undefined,
+  )
+}
+
+partSelect.addEventListener('change', () => {
+  if (!piece) return
+  partSelect.blur()
+  piece.part = partSelect.value
+  if (practice || listener.listening) stopListening(false)
+  clearReview()
+  show(onePart(wholeScore, piece.part))
+    .then(() => touchPiece(piece!))
+    .catch(fail)
+})
+
+async function showLibrary() {
+  const pieces = await listPieces()
+  publicLibrary.setAdded(new Set(pieces.flatMap((p) => (p.origin ? [p.origin.version] : []))))
+  piecesList.replaceChildren(
+    ...pieces.map((p) => {
+      const li = document.createElement('li')
+      li.classList.toggle('current', p.id === piece?.id)
+      const what = document.createElement('div')
+      what.className = 'what'
+      const title = document.createElement('div')
+      title.className = 'title'
+      title.textContent = p.title
+      const detail = document.createElement('div')
+      detail.className = 'detail'
+      const parts = p.parts.length > 1 ? `${p.parts.length} parts` : ''
+      detail.textContent = [p.composer, parts, p.builtIn ? 'sample' : ''].filter(Boolean).join(' · ')
+      if (p.credit) detail.title = `${p.credit.text} · ${p.credit.licence}`
+      what.append(title, detail)
+      li.append(what)
+      li.addEventListener('click', () => {
+        libraryPanel.hidden = true
+        if (p.id !== piece?.id) openPiece(p).catch(fail)
+      })
+      if (!p.builtIn) {
+        const remove = document.createElement('button')
+        remove.type = 'button'
+        remove.className = 'remove'
+        remove.textContent = '×'
+        remove.title = `Remove ${p.title} from the library`
+        remove.setAttribute('aria-label', remove.title)
+        remove.addEventListener('click', (e) => {
+          e.stopPropagation()
+          Promise.all([removePiece(p), removeOriginal(p.id)])
+            .then(async () => (p.id === piece?.id ? openPiece(await lastPiece()) : showLibrary()))
+            .catch(fail)
+        })
+        li.append(remove)
+      }
+      return li
+    }),
+  )
+}
+
+libraryButton.addEventListener('click', () => {
+  libraryButton.blur()
+  libraryPanel.hidden = !libraryPanel.hidden
+  if (!libraryPanel.hidden) {
+    settingsPanel.hidden = true
+    showLibrary().catch(fail)
+  }
+})
+
+// --- settings: a panel top right, opened the same way as the library
+
+const settingsPanel = document.getElementById('settings')!
+const settingsButton = document.getElementById('settings-button') as HTMLButtonElement
+settingsButton.addEventListener('click', () => {
+  settingsButton.blur()
+  settingsPanel.hidden = !settingsPanel.hidden
+  if (!settingsPanel.hidden) libraryPanel.hidden = true
+})
+document.getElementById('settings-close')!.addEventListener('click', () => (settingsPanel.hidden = true))
+
+/** Keep each panel's button saying whether its panel is open, however the panel was opened or closed. */
+for (const [panel, button] of [
+  [libraryPanel, libraryButton],
+  [settingsPanel, settingsButton],
+] as const) {
+  const sync = () => button.setAttribute('aria-expanded', String(!panel.hidden))
+  new MutationObserver(sync).observe(panel, { attributes: true, attributeFilter: ['hidden'] })
+  sync()
+}
+// My library | Public library
+const tabs = { mine: document.getElementById('tab-mine')!, public: document.getElementById('tab-public')! }
+const views = { mine: document.getElementById('mine-view')!, public: document.getElementById('public-view')! }
+/** A public-library version into My library, in the part being read (or the one for the chosen instrument). */
+async function addFromPublic(v: CatalogueVersion, cat: Catalogue, part: string | null | undefined, xml?: string) {
+  const work = cat.works.find((w) => w.id === v.work)
+  const composer = cat.people.find((p) => p.id === work?.composers[0])
+  const added = await addPiece(xml ?? (await fetchVersion(v)), `${work?.title ?? v.id}.mxl`, {
+    origin: { library: 'segno-public', work: v.work, version: v.id, rev: v.rev, sha256: v.sha256 },
+    credit: pieceCredit(v),
+    part,
+  })
+  if (!added.composer && composer) added.composer = composer.display
+  return added
+}
+
+const publicLibrary = publicView(async (v, cat, how, instrument) => {
+  if (how === 'add') {
+    const added = await addFromPublic(v, cat, preferredPart(v, instrument))
+    libraryPanel.hidden = true
+    await openPiece(added)
+    return
+  }
+  const mine = (await listPieces()).find((p) => p.origin?.version === v.id)
+  if (mine) {
+    libraryPanel.hidden = true
+    if (mine.id !== piece?.id) await openPiece(mine)
+    return
+  }
+  const xml = await fetchVersion(v)
+  const info = scoreInfo(xml, `${v.id}.mxl`)
+  const work = cat.works.find((w) => w.id === v.work)
+  const wanted = preferredPart(v, instrument)
+  const look: Piece = {
+    id: `public:${v.id}`,
+    title: info.title || work?.title || v.id,
+    composer: info.composer || cat.people.find((p) => p.id === work?.composers[0])?.display || '',
+    fileName: `${work?.title ?? v.id}.mxl`,
+    parts: info.parts,
+    part: wanted && info.parts.some((p) => p.id === wanted) ? wanted : (info.parts[0]?.id ?? null),
+    added: Date.now(),
+    opened: Date.now(),
+    credit: pieceCredit(v),
+    preview: true,
+  }
+  libraryPanel.hidden = true
+  await openPiece(look, xml)
+  previewing = { v, cat, instrument }
+})
+
+addPreviewButton.addEventListener('click', () => {
+  addPreviewButton.blur()
+  if (!previewing || !piece?.preview) return
+  const { v, cat } = previewing
+  addPreviewButton.disabled = true
+  addFromPublic(v, cat, piece.part, wholeScore)
+    .then(async (added) => {
+      piece = added
+      previewing = null
+      addPreviewButton.hidden = true
+      await touchPiece(added)
+      await showLibrary()
+    })
+    .catch(fail)
+    .finally(() => (addPreviewButton.disabled = false))
+})
+function showTab(which: 'mine' | 'public') {
+  for (const k of ['mine', 'public'] as const) {
+    tabs[k].setAttribute('aria-selected', String(k === which))
+    views[k].hidden = k !== which
+  }
+  if (which === 'public') publicLibrary.open()
+}
+tabs.mine.addEventListener('click', () => showTab('mine'))
+tabs.public.addEventListener('click', () => showTab('public'))
+
+document.getElementById('library-close')!.addEventListener('click', () => {
+  libraryPanel.hidden = true
+  libraryError.hidden = true
+})
+document.getElementById('open-file')!.addEventListener('click', () => fileInput.click())
+fileInput.addEventListener('change', () => {
+  const files = [...(fileInput.files ?? [])]
+  fileInput.value = ''
+  if (files.length) openFiles(files).catch(fail)
+})
+
+// a file dragged over the page: anywhere drops it
+let dragDepth = 0
+const carriesFiles = (e: DragEvent) => !!e.dataTransfer && [...e.dataTransfer.types].includes('Files')
+window.addEventListener('dragenter', (e) => {
+  if (!carriesFiles(e)) return
+  e.preventDefault()
+  dragDepth++
+  dropOverlay.hidden = false
+})
+window.addEventListener('dragover', (e) => {
+  if (!carriesFiles(e)) return
+  e.preventDefault()
+  e.dataTransfer!.dropEffect = 'copy'
+})
+window.addEventListener('dragleave', (e) => {
+  if (!carriesFiles(e)) return
+  if (--dragDepth <= 0) (dragDepth = 0), (dropOverlay.hidden = true)
+})
+window.addEventListener('drop', (e) => {
+  if (!carriesFiles(e)) return
+  e.preventDefault()
+  dragDepth = 0
+  dropOverlay.hidden = true
+  const files = [...(e.dataTransfer?.files ?? [])]
+  if (files.length) openFiles(files).catch(fail)
+})
 
 async function show(xml: string) {
   source = xml
+  doubts = doubtfulBars(original, piece?.part ?? null)
+  originalCard.hidden = true
   const started = performance.now()
   const { paper, source: from } = choosePaper(paperSelect.value as PaperChoice, xml)
   // "Auto" says what it picked, and why
-  paperSelect.options[0].textContent = from === 'setting' ? 'Auto' : `Auto (${paper.label}, from the ${from === 'score' ? 'score' : 'region'})`
+  paperSelect.setLabel('auto', from === 'setting' ? 'Auto' : `Auto (${paper.label}, from the ${from === 'score' ? 'score' : 'region'})`)
   const engraved = await engrave(xml, { pageWidth: paper.width, pageHeight: paper.height })
   const laidOut = performance.now()
-  scene = buildScene(engraved.pages)
+  scene = buildScene(engraved.pages, { barNumbers: barNumbersSelect.value as BarNumbers })
   scene.texts.push(...placePageText(engraved.pageText, scene.pages, engraved.margin))
   timeline = engraved.timeline
   placeEvents()
@@ -417,9 +756,18 @@ async function show(xml: string) {
 
 // --- dev only: a synthetic take, played aloud through the same listener, for trying this without an instrument
 
-/** The default take (bars 18–40) jumps from 30 back to 26; any other range plays straight through unless told to jump. */
-async function demo(fromBar = 18, toBar = 40, jumpAfter = fromBar === 18 ? 30 : 0, jumpTo = fromBar === 18 ? 26 : 0) {
+/**
+ * The default take: in the sample, bars 18–40 with a jump from 30 back to 26; in any other piece, its first 20 bars
+ * straight through. A range given plays straight through unless told to jump.
+ */
+async function demo(fromBar?: number, toBar?: number, jumpAfter?: number, jumpTo?: number) {
   if (!import.meta.env.DEV || !timeline.length) return
+  const sample = piece?.builtIn && fromBar === undefined
+  const firstBar = timeline[0].bar
+  fromBar ??= sample ? 18 : firstBar
+  toBar ??= sample ? 40 : Math.min(timeline[timeline.length - 1].bar, fromBar + 19)
+  jumpAfter ??= sample ? 30 : 0
+  jumpTo ??= sample ? 26 : 0
   if (practice) stopListening(false)
   const { synthTake } = await import('./practice/synth')
   const page = places[timeline.findIndex((e) => e.bar === fromBar)]?.page
@@ -447,7 +795,9 @@ if (import.meta.env.DEV) {
 }
 
 requestAnimationFrame(frame)
-load(SAMPLE).catch(fail)
+lastPiece()
+  .then(openPiece)
+  .catch(fail)
 
 function fail(err: unknown) {
   status.textContent = String(err)

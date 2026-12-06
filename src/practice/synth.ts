@@ -3,6 +3,11 @@
  * additive harmonics, a little vibrato and timing jitter, and a few known mistakes put in. The Node check
  * (tools/practice-check.ts) and the dev-only Demo take both use it, so what they find can be held against what was
  * put in.
+ *
+ * The take is clean by default: a pure synthetic tone in a silent room, played in strict time. `rough` adds, one by
+ * one, what real playing has and the clean take lacks, so a change to the listening can be judged on both and the
+ * thresholds aren't tuned to the synth alone. Roughness draws on its own random numbers, so the clean take is the same
+ * whatever is turned on.
  */
 import type { ScoreEvent } from './score'
 
@@ -33,6 +38,24 @@ export interface SynthTake {
   order: number[]
 }
 
+/** What real playing has that the clean take lacks. */
+export interface Roughness {
+  /** A room: reverb tail of about 0.7 s. */
+  echo: boolean
+  /** A real bass's low notes: the fundamental much weaker than the octave above (most of their pitch is implied). */
+  weakFundamental: boolean
+  /** The two notes of a double stop not quite in tune with each other, ±10 cents. */
+  detune: boolean
+  /** Each note starts flat and slides up to pitch over its first 50 ms. */
+  scoop: boolean
+  /** Bow noise: a scratch at each attack, and hiss under the note. */
+  bowNoise: boolean
+  /** Time that breathes: the tempo swells ±8% over four bars, offbeat 16ths lean late, timing jitter ±20 ms. */
+  rubato: boolean
+}
+
+export const ROUGHNESS: (keyof Roughness)[] = ['echo', 'weakFundamental', 'detune', 'scoop', 'bowNoise', 'rubato']
+
 export interface SynthOptions {
   sampleRate: number
   fromBar: number
@@ -46,6 +69,9 @@ export interface SynthOptions {
   seed?: number
   /** Score events to leave out as well, wherever they are (the planted skip is always a long note). */
   leaveOut?: number[]
+  /** Score events to play wrong as well: the top note a whole tone up (for a double stop, the other note stays right). */
+  playWrong?: number[]
+  rough?: Partial<Roughness>
 }
 
 const MAX_REST_QUARTERS = 4 // long rests are cut short: nobody counts 23 bars of tutti in a test
@@ -54,6 +80,9 @@ const LEAD_IN = 0.6
 export function synthTake(timeline: ScoreEvent[], options: SynthOptions): SynthTake {
   const { sampleRate, fromBar, toBar, jumpAfter, jumpTo, secondsPerQuarter: spq = 0.55, transpose = -12 } = options
   const random = mulberry32(options.seed ?? 7)
+  const rough = options.rough ?? {}
+  const roughRandom = mulberry32((options.seed ?? 7) + 1000)
+  const swellPhase = roughRandom() * Math.PI * 2
   const inBars = (a: number, b: number) => timeline.filter((e) => e.bar >= a && e.bar <= b).map((e) => e.index)
   const order =
     jumpAfter && jumpTo
@@ -112,14 +141,23 @@ export function synthTake(timeline: ScoreEvent[], options: SynthOptions): SynthT
         mistakes.push({ kind: 'jump', event: e.index, detail: `back to bar ${e.bar}` })
       } else {
         const rest = Math.max(0, e.q - (prev.q + prev.dur))
-        t += (e.q - prev.q - rest + Math.min(rest, MAX_REST_QUARTERS)) * spq
+        // rubato: the tempo swells and eases over four bars (sixteen quarters)
+        const swell = rough.rubato ? 1 + 0.08 * Math.sin((2 * Math.PI * e.q) / 16 + swellPhase) : 1
+        t += (e.q - prev.q - rest + Math.min(rest, MAX_REST_QUARTERS)) * spq * swell
       }
     }
     const kind = plan.get(k)
     const jitter = (random() - 0.5) * 0.016
     let start = t + jitter
+    if (rough.rubato) {
+      // wider jitter, and offbeat 16ths a little late, as fast notes tend to be played unevenly
+      start += (roughRandom() - 0.5) * 0.024
+      const sixteenth = Math.round((e.q % 1) * 4) % 4
+      if (sixteenth === 1 || sixteenth === 3) start += 0.012
+    }
     const end = t + e.dur * spq * 0.92
     let midi = e.midi.map((m) => m + transpose)
+    if (rough.detune && midi.length > 1) midi = midi.map((m) => m + (roughRandom() - 0.5) * 0.2)
     if (kind === 'skip' || options.leaveOut?.includes(e.index)) {
       mistakes.push({ kind: 'skip', event: e.index, detail: 'left out' })
       continue
@@ -129,6 +167,11 @@ export function synthTake(timeline: ScoreEvent[], options: SynthOptions): SynthT
       const shift = neighbours.includes((e.midi[0] + 3) % 12) ? -3 : 3
       midi = midi.map((m) => m + shift)
       mistakes.push({ kind, event: e.index, detail: `played ${shift > 0 ? 'a minor third up' : 'a minor third down'}` })
+    }
+    if (kind !== 'wrong' && options.playWrong?.includes(e.index)) {
+      const top = Math.max(...midi)
+      midi = midi.map((m) => (m === top ? m + 2 : m))
+      mistakes.push({ kind: 'wrong', event: e.index, detail: 'the top note a whole tone up' })
     }
     if (kind === 'sharp') {
       midi = midi.map((m) => m + 0.35)
@@ -143,15 +186,18 @@ export function synthTake(timeline: ScoreEvent[], options: SynthOptions): SynthT
     }
     notes.push({ event: e.index, start, end: Math.max(start + 0.06, end), midi })
   }
-  // a repeated note is re-bowed: the one before stops short, so there is a break to hear
+  // a repeated note is re-bowed: the one before stops short, so there is a break to hear; in fast notes a short one,
+  // as a quick bow change is (a quarter of the time to the next note, so at most 80 ms with the release)
   for (let k = 1; k < notes.length; k++) {
     const [a, b] = [notes[k - 1], notes[k]]
-    if (a.midi.some((m) => b.midi.some((n) => Math.abs(m - n) < 0.5))) a.end = Math.min(a.end, b.start - RELEASE - 0.03)
+    const gap = Math.min(RELEASE + 0.03, 0.25 * (b.start - a.start))
+    if (a.midi.some((m) => b.midi.some((n) => Math.abs(m - n) < 0.5))) a.end = Math.min(a.end, b.start - gap)
   }
 
   const duration = Math.max(...notes.map((n) => n.end)) + 1
   const samples = new Float32Array(Math.ceil(duration * sampleRate))
-  for (const n of notes) render(samples, sampleRate, n, random)
+  for (const n of notes) render(samples, sampleRate, n, random, rough, roughRandom)
+  if (rough.echo) reverb(samples, sampleRate)
   // a quiet room
   for (let i = 0; i < samples.length; i++) samples[i] += (random() - 0.5) * 0.002
   return { samples, sampleRate, notes, mistakes, order }
@@ -161,20 +207,47 @@ const PARTIALS = 10
 const ATTACK = 0.025
 const RELEASE = 0.05
 
-function render(out: Float32Array, rate: number, note: TruthNote, random: () => number) {
+function render(
+  out: Float32Array,
+  rate: number,
+  note: TruthNote,
+  random: () => number,
+  rough: Partial<Roughness>,
+  roughRandom: () => number,
+) {
   const start = Math.round(note.start * rate)
   const length = Math.round((note.end - note.start + RELEASE) * rate)
   const level = 0.22 / Math.sqrt(note.midi.length)
   const vibratoRate = 5 + random()
+  if (rough.bowNoise) {
+    // a scratch as the bow bites (~30 ms), then a little hiss under the note; differenced noise, so it is bright
+    let last = 0
+    for (let i = 0; i < length && start + i < out.length; i++) {
+      const s = i / rate
+      const n = roughRandom() - 0.5
+      const bright = n - last
+      last = n
+      const env = 0.09 * Math.exp(-s / 0.012) + (s < note.end - note.start ? 0.012 : 0)
+      out[start + i] += bright * env
+    }
+  }
   for (const midi of note.midi) {
     const f0 = 440 * 2 ** ((midi - 69) / 12)
     const amps = Array.from({ length: PARTIALS }, (_, i) => (i === 0 ? 0.55 : 1) / (i + 1) ** 1.1)
+    if (rough.weakFundamental) {
+      // a bass body barely radiates its lowest notes: under ~100 Hz the fundamental fades, down to a sixth at 30 Hz
+      const weak = Math.min(1, Math.max(1 / 6, (f0 - 30) / 70 + 1 / 6))
+      amps[0] *= weak
+      amps[1] *= Math.sqrt(weak)
+    }
     let phase = random() * Math.PI * 2
     for (let i = 0; i < length && start + i < out.length; i++) {
       const s = i / rate
       // vibrato fades in after the attack, ±12 cents
       const depth = 0.12 * Math.min(1, Math.max(0, (s - 0.2) / 0.3))
-      const f = f0 * 2 ** ((depth * Math.sin(2 * Math.PI * vibratoRate * s)) / 12)
+      // a scoop: 30 cents flat at the attack, up to pitch over 50 ms
+      const scoop = rough.scoop ? -0.3 * Math.max(0, 1 - s / 0.05) : 0
+      const f = f0 * 2 ** ((scoop + depth * Math.sin(2 * Math.PI * vibratoRate * s)) / 12)
       phase += (2 * Math.PI * f) / rate
       const held = note.end - note.start
       const env =
@@ -187,6 +260,28 @@ function render(out: Float32Array, rate: number, note: TruthNote, random: () => 
       out[start + i] += v * env * level
     }
   }
+}
+
+/** A small room: Schroeder reverb (four combs in parallel, two allpasses in series), about 0.7 s, mixed in at 30%. */
+function reverb(samples: Float32Array, rate: number) {
+  const RT60 = 0.7
+  const wet = new Float32Array(samples.length)
+  for (const ms of [29.7, 37.1, 41.1, 43.7]) {
+    const d = Math.round((ms / 1000) * rate)
+    const g = 10 ** ((-3 * ms) / 1000 / RT60)
+    const buf = new Float32Array(samples.length)
+    for (let i = 0; i < samples.length; i++) {
+      buf[i] = samples[i] + (i >= d ? g * buf[i - d] : 0)
+      wet[i] += buf[i] / 4
+    }
+  }
+  for (const ms of [5, 1.7]) {
+    const d = Math.round((ms / 1000) * rate)
+    const g = 0.7
+    const x = Float32Array.from(wet)
+    for (let i = 0; i < wet.length; i++) wet[i] = -g * x[i] + (i >= d ? x[i - d] + g * wet[i - d] : 0)
+  }
+  for (let i = 0; i < samples.length; i++) samples[i] = 0.8 * samples[i] + 0.3 * wet[i]
 }
 
 function mulberry32(seed: number) {

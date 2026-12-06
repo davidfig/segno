@@ -13,10 +13,13 @@
  * Then, on what lined up:
  * - not heard: a score note the alignment stepped over inside the pass, unless something was sounding then that the
  *   pitch tracker couldn't settle on (a fast double stop): that was played, just not caught, so nothing is said,
- * - a different note: the pitch class played,
+ * - a different note: the pitch class played; for a double stop, judged by its chromagram against the two written
+ *   notes and their harmonics (the pitch a tracker hears for two notes is only their shared fundamental), and named
+ *   by its two strongest note names,
  * - intonation: cents from the nearest octave of the written pitch (single notes only),
  * - rhythm: the onset against a straight line through its matched neighbours (local tempo), in note values.
  */
+import { similarity, strongestTwo, template } from './chroma'
 import { eventPitchClasses, pcDistance, pitchClass } from './follower'
 import type { Pass } from './follower'
 import type { ScoreEvent } from './score'
@@ -84,14 +87,21 @@ export const THRESHOLDS = {
 }
 
 const COST = { wrong: 1.4, insert: 1, delete: 1 }
-const TIME_COST = 2 // per quarter note between a note's estimated place in the score and the event…
-const MAX_TIME_COST = 0.45 // …capped under insert + delete − wrong (0.6), so timing only decides what pitch can't
+const TIME_COST = 2 // per quarter note between a note's estimated place in the score and the event, at first…
+// …levelling off towards this, under insert + delete − wrong (0.6), so timing only decides what pitch can't. It levels
+// off rather than stopping there, so of two identical notes the nearer still costs less however far both are
+const MAX_TIME_COST = 0.45
 const TIMED_PASSES = 2 // alignments by timing after the first by pitch; the second settles what the first moved
 const FIT_NOTES = 8 // matched notes either side that estimate a note's place in the score
+const WRONG_REACH = 1 // quarters from its estimated place within which a note of another pitch can be the event, wrong
+const OUTLIER_QUARTERS = 0.5
+const NEAR_SECONDS = 1 // a neighbour this much further away counts half as much in the line // a neighbour this far off the line through the rest is left out of it
+const DOUBLE_STOP_FIT = 0.8 // chromagram similarity under which a double stop wasn't the one written (right ≥ 0.87)
 const UNCLEAR_MIN = 0.05 // seconds of sound with no note in it that count as a note played but not caught
 const UNCLEAR_SLACK = 0.04 // seconds either side of an unclear stretch that an event may be due in
 const MARGIN = 8 // score events either side of a pass's matched range that it may still claim
 const NEIGHBOURS = 6
+const CURVE_NEIGHBOURS = 6 // matched neighbours (two or more on each side) for the local pulse to bend with the tempo
 const PHRASE_REST = 2 // quarters of rest that start a new phrase (an entrance is counted afresh)
 const NAMES = ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B']
 
@@ -128,10 +138,16 @@ export function review(timeline: ScoreEvent[], notes: PlayedNote[], passes: Pass
         if (caught) findings.push({ kind: 'not-heard', text: 'not heard', short: 'not heard' })
       } else {
         const e = timeline[event]
-        if (pcDistance(pitchClass(Math.round(note.midi)), eventPitchClasses(e.midi)) !== 0) {
-          const name = noteName(note.midi)
+        if (e.midi.length >= 2) {
+          if (similarity(note.chroma, template(e.midi)) < DOUBLE_STOP_FIT) {
+            const [a, b] = strongestTwo(note.chroma).pcs.sort((x, y) => x - y).map((pc) => NAMES[pc])
+            findings.push({ kind: 'wrong', text: `played ${a} and ${b}`, short: `${a} ${b}` })
+          }
+        } else if (pcDistance(pitchClass(Math.round(note.midi)), eventPitchClasses(e.midi)) !== 0) {
+          // as the player reads it: a B♭ trumpet's written C sounds B♭
+          const name = noteName(note.midi - e.transpose)
           findings.push({ kind: 'wrong', text: `played ${name}`, short: name })
-        } else if (e.midi.length === 1 && note.end - note.start >= THRESHOLDS.pitchMinSeconds) {
+        } else if (e.midi.length === 1 && note.exact && note.end - note.start >= THRESHOLDS.pitchMinSeconds) {
           // a double stop is heard as the fundamental its notes share, so there is no one written pitch to measure
           const cents = centsFrom(note.midi, e.midi)
           if (Math.abs(cents) >= THRESHOLDS.cents) {
@@ -222,31 +238,81 @@ function dueTimes(timeline: ScoreEvent[], pairs: Pair[]): Map<number, number> {
 
 /**
  * Each played note's estimated place in the score, in quarters: a straight line of score time against played time
- * through the matched notes near it (its own match left out, so a misplaced note doesn't vouch for itself).
+ * through the matched notes near it (its own match left out, so a misplaced note doesn't vouch for itself). Only notes
+ * of the same phrase count: across a long rest the tempo starts afresh (and a test take cuts long rests short). A note
+ * the line misses by more than OUTLIER_QUARTERS is left out and the line drawn again: one misplaced note would
+ * otherwise bend it for all its neighbours.
  */
 function placeInScore(timeline: ScoreEvent[], pairs: Pair[], played: PlayedNote[]): (number | null)[] {
-  const matchOf = new Map(pairs.filter((x) => x.played).map((x) => [x.played!, timeline[x.event].q]))
+  const matchOf = new Map(pairs.filter((x) => x.played).map((x) => [x.played!, x.event]))
+  const phraseOf: number[] = []
+  timeline.forEach((e, i) => {
+    const prev = timeline[i - 1]
+    phraseOf.push(i === 0 ? 0 : phraseOf[i - 1] + (e.q - (prev.q + prev.dur) >= PHRASE_REST ? 1 : 0))
+  })
+  // a note's phrase: its own match's, else the nearest matched note's after it, else before it
+  const phrases = played.map((_, j) => {
+    for (let k = j; k < played.length; k++) {
+      const e = matchOf.get(played[k])
+      if (e !== undefined) return phraseOf[e]
+    }
+    for (let k = j - 1; k >= 0; k--) {
+      const e = matchOf.get(played[k])
+      if (e !== undefined) return phraseOf[e]
+    }
+    return null
+  })
   return played.map((note, j) => {
+    const phrase = phrases[j]
+    if (phrase === null) return null
     const near: [number, number][] = []
     for (let k = j - 1, n = 0; k >= 0 && n < FIT_NOTES; k--) {
-      const q = matchOf.get(played[k])
-      if (q !== undefined) near.push([played[k].start, q]), n++
+      const e = matchOf.get(played[k])
+      if (e === undefined) continue
+      if (phraseOf[e] !== phrase) break
+      near.push([played[k].start, timeline[e].q]), n++
     }
     for (let k = j + 1, n = 0; k < played.length && n < FIT_NOTES; k++) {
-      const q = matchOf.get(played[k])
-      if (q !== undefined) near.push([played[k].start, q]), n++
+      const e = matchOf.get(played[k])
+      if (e === undefined) continue
+      if (phraseOf[e] !== phrase) break
+      near.push([played[k].start, timeline[e].q]), n++
     }
-    if (near.length < 4) return null
-    const mt = near.reduce((a, [t]) => a + t, 0) / near.length
-    const mq = near.reduce((a, [, q]) => a + q, 0) / near.length
-    let num = 0
-    let den = 0
-    for (const [t, q] of near) (num += (t - mt) * (q - mq)), (den += (t - mt) ** 2)
-    if (den <= 0) return null
-    const qps = num / den // quarters per second
-    if (!(qps > 1 / 3 && qps < 10)) return null
-    return mq + qps * (note.start - mt)
+    for (;;) {
+      if (near.length < 4) return null
+      const line = fitLine(near, note.start)
+      if (!line) return null
+      let worst = 0
+      let off = 0
+      near.forEach(([t, q], k) => {
+        const d = Math.abs(q - (line.mq + line.qps * (t - line.mt)))
+        if (d > off) [worst, off] = [k, d]
+      })
+      if (off > OUTLIER_QUARTERS) {
+        near.splice(worst, 1)
+        continue
+      }
+      return line.mq + line.qps * (note.start - line.mt)
+    }
   })
+}
+
+/**
+ * Least-squares line of score time (quarters) against played time, through its means; null for no plausible tempo.
+ * Points near `at` weigh more (halving every NEAR_SECONDS): the tempo drifts, and the notes either side of a note say
+ * best where it is.
+ */
+function fitLine(points: [number, number][], at: number): { mt: number; mq: number; qps: number } | null {
+  const w = points.map(([t]) => 0.5 ** (Math.abs(t - at) / NEAR_SECONDS))
+  const sw = w.reduce((a, b) => a + b, 0)
+  const mt = points.reduce((a, [t], k) => a + w[k] * t, 0) / sw
+  const mq = points.reduce((a, [, q], k) => a + w[k] * q, 0) / sw
+  let num = 0
+  let den = 0
+  points.forEach(([t, q], k) => ((num += w[k] * (t - mt) * (q - mq)), (den += w[k] * (t - mt) ** 2)))
+  if (den <= 0) return null
+  const qps = num / den // quarters per second
+  return qps > 1 / 3 && qps < 10 ? { mt, mq, qps } : null
 }
 
 /**
@@ -283,8 +349,11 @@ function align(
     from[base] = UP
     for (let j = 1; j <= P; j++) {
       const place = places[j - 1]
-      const off = place == null ? 0 : Math.min(MAX_TIME_COST, TIME_COST * Math.abs(timeline[lo + i - 1].q - place))
-      const sub = (pcDistance(playedPc[j - 1], pcs[i - 1]) === 0 ? 0 : COST.wrong) + off
+      const away = place == null ? 0 : Math.abs(timeline[lo + i - 1].q - place)
+      const off = MAX_TIME_COST * (1 - Math.exp((-TIME_COST * away) / MAX_TIME_COST))
+      const right = pcDistance(playedPc[j - 1], pcs[i - 1]) === 0
+      // a wrong note is one played in the event's place: far from it, it's a note the score doesn't have
+      const sub = right ? off : away > WRONG_REACH ? Infinity : COST.wrong + off
       const diagonal = above[j - 1] + sub
       const up = above[j] + COST.delete
       const left = row[j - 1] + COST.insert
@@ -345,21 +414,60 @@ function rhythmOf(timeline: ScoreEvent[], pairs: Pair[]): Map<number, Finding> {
       (m, k) => k !== idx && Math.abs(m.event - event) <= NEIGHBOURS && phraseOf.get(m.event) === ph,
     )
     if (near.length < 3) return
-    const qs = near.map((m) => timeline[m.event].q)
-    const ts = near.map((m) => m.played.start)
-    const mq = qs.reduce((a, b) => a + b, 0) / qs.length
-    const mt = ts.reduce((a, b) => a + b, 0) / ts.length
-    let num = 0
-    let den = 0
-    qs.forEach((q, k) => ((num += (q - mq) * (ts[k] - mt)), (den += (q - mq) ** 2)))
-    if (den <= 0) return
-    const spq = num / den
-    if (!(spq > 0.1 && spq < 3)) return
-    const dev = played.start - (mt + spq * (timeline[event].q - mq))
+    const fit = localPulse(
+      near.map((m) => timeline[m.event].q - timeline[event].q),
+      near.map((m) => m.played.start),
+    )
+    if (!fit) return
+    const { expected, spq } = fit
+    const dev = played.start - expected
     if (Math.abs(dev) <= Math.max(THRESHOLDS.seconds, THRESHOLDS.beat * spq)) return
     out.set(event, describeTiming(dev, spq))
   })
   return out
+}
+
+/**
+ * The pulse around a note from its neighbours (score time `dq` from the note, quarters; played time `t`, seconds):
+ * when the note was due, and the seconds per quarter there. A curve (quadratic) when there are neighbours enough on
+ * both sides, so a tempo that swells and eases (rubato, a ritardando) bends the line rather than reading as notes off
+ * it; a single note displaced from its neighbours still stands out. Otherwise a straight line.
+ */
+function localPulse(dq: number[], t: number[]): { expected: number; spq: number } | null {
+  const n = dq.length
+  const curved = n >= CURVE_NEIGHBOURS && dq.filter((d) => d < 0).length >= 2 && dq.filter((d) => d > 0).length >= 2
+  const k = curved ? 3 : 2
+  // normal equations for t = a + b·dq (+ c·dq²)
+  const A = Array.from({ length: k }, () => new Array<number>(k + 1).fill(0))
+  for (let i = 0; i < n; i++) {
+    const row = [1, dq[i], dq[i] ** 2].slice(0, k)
+    for (let r = 0; r < k; r++) {
+      for (let c = 0; c < k; c++) A[r][c] += row[r] * row[c]
+      A[r][k] += row[r] * t[i]
+    }
+  }
+  const x = solve(A)
+  if (!x) return null
+  const spq = x[1]
+  if (!(spq > 0.1 && spq < 3)) return null
+  return { expected: x[0], spq }
+}
+
+/** Gaussian elimination with partial pivoting on an augmented matrix; null when singular. */
+function solve(A: number[][]): number[] | null {
+  const k = A.length
+  for (let c = 0; c < k; c++) {
+    let p = c
+    for (let r = c + 1; r < k; r++) if (Math.abs(A[r][c]) > Math.abs(A[p][c])) p = r
+    if (Math.abs(A[p][c]) < 1e-9) return null
+    ;[A[c], A[p]] = [A[p], A[c]]
+    for (let r = 0; r < k; r++) {
+      if (r === c) continue
+      const f = A[r][c] / A[c][c]
+      for (let j = c; j <= k; j++) A[r][j] -= f * A[c][j]
+    }
+  }
+  return A.map((row, r) => row[k] / row[r])
 }
 
 function describeTiming(dev: number, spq: number): Finding {

@@ -51,12 +51,15 @@ export async function engrave(musicxml: string, options: EngraveOptions = {}): P
     pageMarginBottom: MARGIN,
     adjustPageHeight: false,
     breaks: 'auto',
-    // a file without positioned credits gets Verovio's head from its title and composer
+    // Segno always places the page head (credits.ts) and Verovio only keeps the room; 'auto' is the fallback should a
+    // file somehow have none
     header: 'auto',
     footer: 'auto',
     // room under the head for the first system's bar numbers (the default, one staff space, lets them touch)
     bottomMarginHeader: 6,
     mnumInterval: 1,
+    // each bar's number from the MusicXML on its SVG group (data-n), to match bars to what was read from a PDF
+    svgAdditionalAttribute: ['measure@n'],
   })
   if (!tk.loadData(musicxml)) throw new Error('Verovio could not read this MusicXML')
   const pageText = readPageText(musicxml, { width: pageWidth * 10, height: pageHeight * 10, margin: MARGIN * 10 })

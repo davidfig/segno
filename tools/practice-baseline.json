@@ -1,0 +1,146 @@
+{
+  "opening, jump 30→26": {
+    "heard": 104,
+    "played": 104,
+    "onset": 104,
+    "follow": 1,
+    "missed": 0,
+    "extra": 0
+  },
+  "bars 100–125": {
+    "heard": 85,
+    "played": 85,
+    "onset": 85,
+    "follow": 1,
+    "missed": 0,
+    "extra": 0
+  },
+  "double stops 124–145": {
+    "heard": 238,
+    "played": 238,
+    "onset": 238,
+    "follow": 1,
+    "missed": 0,
+    "extra": 0
+  },
+  "bars 200–240, jump 230→222": {
+    "heard": 161,
+    "played": 161,
+    "onset": 161,
+    "follow": 1,
+    "missed": 0,
+    "extra": 0
+  },
+  "bars 300–340": {
+    "heard": 158,
+    "played": 158,
+    "onset": 158,
+    "follow": 1,
+    "missed": 0,
+    "extra": 0
+  },
+  "opening, jump 30→26, rough": {
+    "heard": 104,
+    "played": 104,
+    "onset": 104,
+    "follow": 1,
+    "missed": 0,
+    "extra": 0
+  },
+  "bars 100–125, rough": {
+    "heard": 86,
+    "played": 85,
+    "onset": 84,
+    "follow": 1,
+    "missed": 0,
+    "extra": 1
+  },
+  "double stops 124–145, rough": {
+    "heard": 241,
+    "played": 238,
+    "onset": 238,
+    "follow": 1,
+    "missed": 0,
+    "extra": 0
+  },
+  "bars 200–240, jump 230→222, rough": {
+    "heard": 163,
+    "played": 161,
+    "onset": 159,
+    "follow": 1,
+    "missed": 0,
+    "extra": 2
+  },
+  "bars 300–340, rough": {
+    "heard": 161,
+    "played": 158,
+    "onset": 157,
+    "follow": 1,
+    "missed": 0,
+    "extra": 1
+  },
+  "double stops 124–145, fast": {
+    "heard": 236,
+    "played": 238,
+    "onset": 235,
+    "follow": 0.9956709956709957,
+    "missed": 0,
+    "extra": 2
+  },
+  "double stops 124–145, fast, rough": {
+    "heard": 238,
+    "played": 238,
+    "onset": 236,
+    "follow": 1,
+    "missed": 0,
+    "extra": 2
+  },
+  "double stops 124–145, rough, seed 3": {
+    "heard": 242,
+    "played": 238,
+    "onset": 238,
+    "follow": 0.9692982456140351,
+    "missed": 0,
+    "extra": 1
+  },
+  "double stops 124–145, skips in the run": {
+    "heard": 233,
+    "played": 233,
+    "onset": 233,
+    "follow": 0.9912663755458515,
+    "missed": 0,
+    "extra": 0
+  },
+  "opening, fast, rough": {
+    "heard": 105,
+    "played": 104,
+    "onset": 104,
+    "follow": 1,
+    "missed": 0,
+    "extra": 0
+  },
+  "bars 300–340, fast, rough, seed 3": {
+    "heard": 158,
+    "played": 158,
+    "onset": 158,
+    "follow": 1,
+    "missed": 1,
+    "extra": 3
+  },
+  "double stops 124–145, wrong ones, rough": {
+    "heard": 242,
+    "played": 238,
+    "onset": 238,
+    "follow": 1,
+    "missed": 0,
+    "extra": 0
+  },
+  "bars 18–46, skips among repeated notes, rough": {
+    "heard": 87,
+    "played": 87,
+    "onset": 87,
+    "follow": 1,
+    "missed": 0,
+    "extra": 0
+  }
+}

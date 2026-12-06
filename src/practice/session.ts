@@ -21,7 +21,7 @@ export class PracticeSession {
   now = 0
 
   constructor(timeline: ScoreEvent[], sampleRate: number) {
-    this.tracker = new PitchTracker(sampleRate)
+    this.tracker = new PitchTracker(sampleRate, pitchRange(timeline))
     this.follower = new Follower(timeline)
   }
 
@@ -45,4 +45,22 @@ export class PracticeSession {
     for (const { type, note } of this.segmenter.flush(this.now)) if (type === 'end') this.notes.push(note)
     return review(this.follower.timeline, this.notes, this.follower.passes, this.segmenter.unclear)
   }
+}
+
+const LOWEST_HZ = 28 // a five-string bass's low B is 31 Hz
+const HIGHEST_HZ = 4500 // a piccolo's top C is 4186 Hz
+const midiHz = (midi: number) => 440 * 2 ** ((midi - 69) / 12)
+
+/**
+ * What the pitch tracker listens for: the piece's own range and an octave either side (a wrong note below the lowest
+ * written, a passage taken up an octave), so a violin's top notes are heard and a bass's octave slips aren't invited. Two notes at once are heard as the fundamental they share, up to two octaves under the lower one (a
+ * major third, 4:5, shares the note two octaves down), so a piece with them reaches that far down.
+ */
+export function pitchRange(timeline: ScoreEvent[]): { minFreq: number; maxFreq: number } {
+  const all = timeline.flatMap((e) => e.midi)
+  if (!all.length) return { minFreq: LOWEST_HZ, maxFreq: 2000 }
+  const chords = timeline.some((e) => e.midi.length > 1)
+  const low = midiHz(Math.min(...all)) / (chords ? 4.5 : 2)
+  const high = midiHz(Math.max(...all)) * 2
+  return { minFreq: Math.max(LOWEST_HZ, low), maxFreq: Math.min(HIGHEST_HZ, high) }
 }

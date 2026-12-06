@@ -12,6 +12,41 @@
       <canvas id="text"></canvas>
     </div>
     <div id="status">Loading…</div>
+    <div id="piece-bar">
+      <button id="library-button" type="button" aria-haspopup="dialog" aria-controls="library" aria-expanded="false" title="Open the library"><span class="icon" aria-hidden="true">☰</span>Library</button>
+      <segno-select id="part" aria-label="Part" hidden></segno-select>
+      <button id="add-preview" type="button" hidden title="This score is from the public library and isn't saved: add it to My library">Add to My library</button>
+    </div>
+    <aside id="library" hidden aria-label="Library">
+      <header>
+        <h2>Library</h2>
+        <button id="library-close" type="button" aria-label="Close the library">×</button>
+      </header>
+      <div class="library-tabs" role="tablist">
+        <button id="tab-mine" type="button" role="tab" aria-selected="true" aria-controls="mine-view">My library</button>
+        <button id="tab-public" type="button" role="tab" aria-selected="false" aria-controls="public-view">Public library</button>
+      </div>
+      <section id="mine-view" role="tabpanel" aria-labelledby="tab-mine">
+        <div class="open-row">
+          <button id="open-file" type="button">Open a score…</button>
+          <p class="hint">MusicXML (.musicxml, .xml or .mxl). You can also drop a file anywhere on the page.</p>
+        </div>
+        <ol id="pieces"></ol>
+      </section>
+      <section id="public-view" role="tabpanel" aria-labelledby="tab-public" hidden>
+        <div class="search-row">
+          <input id="public-search" type="search" placeholder="Composer, title, Op. or K. number" aria-label="Search the public library" autocomplete="off" />
+          <segno-select id="public-instrument" aria-label="Instrument">
+            <option value="">Any instrument</option>
+          </segno-select>
+        </div>
+        <p id="public-status" class="hint" aria-live="polite"></p>
+        <ol id="public-results"></ol>
+      </section>
+      <p id="library-error" role="alert" hidden></p>
+    </aside>
+    <input id="file-input" type="file" accept=".musicxml,.xml,.mxl,application/vnd.recordare.musicxml+xml,application/vnd.recordare.musicxml" hidden />
+    <div id="drop" hidden><p>Drop to open</p></div>
     <div id="controls">
       <button id="demo" type="button" hidden title="Dev only: play a synthetic bass take with known mistakes">Demo take</button>
       <button id="listen" type="button">Listen</button>
@@ -26,11 +61,30 @@
       <ol id="review-places"></ol>
       <footer><button id="review-clear" type="button">Clear marks</button></footer>
     </aside>
-    <select id="paper" aria-label="Paper size">
-      <option value="auto">Auto</option>
-      <option value="a4">A4</option>
-      <option value="letter">Letter</option>
-    </select>
+    <button id="settings-button" type="button" aria-haspopup="dialog" aria-controls="settings" aria-expanded="false" title="Open the settings"><span class="icon" aria-hidden="true">⚙</span>Settings</button>
+    <aside id="settings" hidden aria-label="Settings">
+      <header>
+        <h2>Settings</h2>
+        <button id="settings-close" type="button" aria-label="Close the settings">×</button>
+      </header>
+      <label class="setting">
+        <span>Paper size</span>
+        <segno-select id="paper">
+          <option value="auto">Auto</option>
+          <option value="a4">A4</option>
+          <option value="letter">Letter</option>
+        </segno-select>
+      </label>
+      <label class="setting">
+        <span>Bar numbers</span>
+        <segno-select id="bar-numbers">
+          <option value="lines">Start of each line</option>
+          <option value="5">Every 5 bars</option>
+          <option value="10">Every 10 bars</option>
+          <option value="all">Every bar</option>
+        </segno-select>
+      </label>
+    </aside>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

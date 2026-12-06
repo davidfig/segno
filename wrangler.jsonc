@@ -1,0 +1,21 @@
+{
+    "$schema": "./node_modules/wrangler/config-schema.json",
+    "name": "segno",
+    "compatibility_date": "2026-07-22",
+
+    // wrangler runs the build itself, so `wrangler deploy` needs no wrapper script.
+    "build": {
+        "command": "pnpm build"
+    },
+
+    // The app is static: no Worker code, only assets. Unknown paths get the app.
+    "assets": {
+        "directory": "./dist",
+        "not_found_handling": "single-page-application"
+    },
+
+    "routes": [
+        { "pattern": "segno.band", "custom_domain": true },
+        { "pattern": "www.segno.band", "custom_domain": true }
+    ]
+}

@@ -18,6 +18,8 @@ export const THEME = {
   shadow: rgba('#3a2f20', 0.08),
   ink: rgba('#1c1915'),
   highlight: rgba('#e8a33d', 0.18),
+  /** Bars read from a PDF that may be misread. */
+  doubt: '#2f8f8a',
   /** Practice: the follow cursor, and the review's marks by kind. */
   follow: '#e8a33d',
   marks: {

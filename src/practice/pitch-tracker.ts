@@ -2,8 +2,11 @@
  * Audio → pitch frames: a ring buffer of the (downsampled) input, read every hop with YIN and an RMS level.
  *
  * At ~24 kHz a 2048-sample window is 85 ms and reaches a five-string bass's low B (31 Hz, a period of ~780 samples);
- * a 512-sample hop gives a frame every ~21 ms. No DOM: it runs in Node for the checks.
+ * a 512-sample hop gives a frame every ~21 ms. Besides the window's RMS, each frame has the level of its middle hop
+ * alone, short enough to show the brief dip of a quick bow change, which the full window smooths over. No DOM: it runs
+ * in Node for the checks.
  */
+import { ChromaAnalyser, type Chroma } from './chroma'
 import { yin } from './yin'
 
 export interface Frame {
@@ -13,6 +16,12 @@ export interface Frame {
   frequency: number | null
   confidence: number
   rms: number
+  /** RMS over the middle hop of the window only (~21 ms): sharp enough to see the dip of a quick bow change. */
+  level: number
+  /** How much of each note name the window holds (see chroma.ts), for what YIN can't read. */
+  chroma: Chroma
+  /** New energy since the frame before, across the spectrum (see ChromaAnalyser.flux): high at an attack. */
+  flux: number
 }
 
 export interface TrackerOptions {
@@ -30,6 +39,7 @@ export class PitchTracker {
   private maxFreq: number
   private ring: Float32Array
   private frame: Float32Array
+  private chroma: ChromaAnalyser
   /** Samples received so far. */
   private received = 0
   /** Samples received when the next frame is due. */
@@ -43,6 +53,7 @@ export class PitchTracker {
     this.maxFreq = options.maxFreq ?? 2000
     this.ring = new Float32Array(this.window)
     this.frame = new Float32Array(this.window)
+    this.chroma = new ChromaAnalyser(this.window)
     this.due = this.window
   }
 
@@ -69,10 +80,15 @@ export class PitchTracker {
     let sum = 0
     for (let i = 0; i < size; i++) sum += this.frame[i] * this.frame[i]
     const rms = Math.sqrt(sum / size)
+    const from = (size - this.hop) >> 1
+    let near = 0
+    for (let i = from; i < from + this.hop; i++) near += this.frame[i] * this.frame[i]
+    const level = Math.sqrt(near / this.hop)
     const time = (this.received - size / 2) / this.sampleRate
-    if (rms < 1e-4) return { time, frequency: null, confidence: 0, rms }
+    if (rms < 1e-4) return { time, frequency: null, confidence: 0, rms, level, chroma: new Float32Array(12), flux: 0 }
     const { frequency, confidence } = yin(this.frame, this.sampleRate, { minFreq: this.minFreq, maxFreq: this.maxFreq })
-    return { time, frequency, confidence, rms }
+    const chroma = this.chroma.analyse(this.frame, this.sampleRate)
+    return { time, frequency, confidence, rms, level, chroma, flux: this.chroma.flux }
   }
 }
 

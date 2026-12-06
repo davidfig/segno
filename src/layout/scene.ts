@@ -2,12 +2,13 @@
  * Verovio SVG pages → a flat scene the WebGL renderer can draw.
  *
  * Verovio's SVG is regular: music symbols are glyph outlines in <defs>, placed with <use transform="translate
- * scale">; beams are <polygon>s; ties and slurs are filled <path>s with curves; staff lines, stems, barlines and
+ * scale">; beams are <polygon>s (hairpins and brackets are unfilled <polyline>s, drawn as lines); ties and slurs are filled <path>s with curves; staff lines, stems, barlines and
  * ledger lines are straight <path>s with a stroke-width; dots are <ellipse>s; labels and bar numbers are <text>.
  * World units are Verovio's own (the inner viewBox): 1 staff space = 180 units at the default scale.
  */
 import { apply, IDENTITY, multiply, parseTransform, scaleOf, type Matrix } from '../geometry/matrix'
 import { flattenPath, type Contour } from '../geometry/path'
+import { pruneBarNumbers, type BarNumbers } from './bar-numbers'
 
 export interface GlyphDef {
   key: string
@@ -58,6 +59,8 @@ export interface Measure {
   index: number
   /** Verovio's id for the bar, as in its timemap. */
   id: string
+  /** The bar's number in the MusicXML (a pickup may be "0"; a multi-bar rest is one bar, numbered by its first). */
+  n: string
   page: number
   /** The staff area of the bar: top line to bottom line, barline to barline. */
   x0: number
@@ -100,7 +103,12 @@ const GLYPH_TOLERANCE = 0.4 // glyph units (1000 per em)
 const WORLD_TOLERANCE = 0.6 // world units (180 per staff space)
 export const PAGE_GAP = 600
 
-export function buildScene(svgPages: string[]): Scene {
+export interface SceneOptions {
+  /** Which bars show their number; every bar Verovio numbered by default. */
+  barNumbers?: BarNumbers
+}
+
+export function buildScene(svgPages: string[], options: SceneOptions = {}): Scene {
   const scene: Scene = {
     glyphs: [],
     instances: [],
@@ -121,6 +129,7 @@ export function buildScene(svgPages: string[]): Scene {
   svgPages.forEach((svgText, pageNumber) => {
     const doc = parser.parseFromString(svgText, 'image/svg+xml')
     const root = doc.documentElement
+    if (options.barNumbers) pruneBarNumbers(root, options.barNumbers, pageNumber === 0)
     const inner = root.querySelector('svg.definition-scale') as SVGElement | null
     const viewBox = (inner?.getAttribute('viewBox') ?? '0 0 0 0').split(/\s+/).map(Number)
     const page: Page = { x, y: 0, width: viewBox[2], height: viewBox[3] }
@@ -193,7 +202,7 @@ function walk(el: Element, parent: Matrix, ctx: WalkContext) {
 
   if (tag === 'g' && /\bmeasure\b/.test(cls)) {
     ctx.measure = ctx.scene.measures.length
-    const measure: Measure = { index: ctx.measure, id: el.getAttribute('id') ?? '', page: ctx.page, x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity }
+    const measure: Measure = { index: ctx.measure, id: el.getAttribute('id') ?? '', n: el.getAttribute('data-n') ?? '', page: ctx.page, x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity }
     ctx.scene.measures.push(measure)
     for (const child of Array.from(el.children)) walk(child, m, ctx)
     if (!Number.isFinite(measure.x0)) ctx.scene.measures.pop()
@@ -275,6 +284,17 @@ function walk(el: Element, parent: Matrix, ctx: WalkContext) {
     case 'polygon':
     case 'polyline': {
       const nums = (el.getAttribute('points') ?? '').split(/[\s,]+/).filter(Boolean).map(Number)
+      if (el.getAttribute('fill') === 'none') {
+        // an outline, not a shape: hairpins, tuplet and ending brackets are stroked open lines
+        const width = Number(el.getAttribute('stroke-width') ?? 0) * scaleOf(m)
+        if (tag === 'polygon') nums.push(nums[0], nums[1])
+        for (let i = 0; i + 3 < nums.length; i += 2) {
+          const [x0, y0] = apply(m, nums[i], nums[i + 1])
+          const [x1, y1] = apply(m, nums[i + 2], nums[i + 3])
+          ctx.scene.lines.push({ x0, y0, x1, y1, width, round: el.getAttribute('stroke-linecap') === 'round' })
+        }
+        return
+      }
       addFill(ctx, [nums], m)
       return
     }
@@ -319,7 +339,8 @@ function addFill(ctx: WalkContext, contours: Contour[], m: Matrix) {
 function addText(el: Element, m: Matrix, ctx: WalkContext) {
   // a label or direction is positioned on <text>; a page-head or -foot line (title, composer, copyright) on a
   // <tspan class="rend"> inside it, one per line
-  const runs = el.hasAttribute('x')
+  // (Verovio leaves out an x or y of 0, as at a system's start: a missing one is 0, as in SVG)
+  const runs = el.hasAttribute('x') || el.hasAttribute('y')
     ? [el]
     : Array.from(el.querySelectorAll('tspan[x]')).filter((t) => !t.parentElement?.closest('tspan[x]'))
   let italic = false
@@ -330,7 +351,7 @@ function addText(el: Element, m: Matrix, ctx: WalkContext) {
     if (/\b(tempo|reh|ending|fing)\b/.test(c)) bold = true
   }
   for (const run of runs) {
-    const text = (run.textContent ?? '').replace(/\s+/g, ' ').trim()
+    const text = plainNotes(visibleText(run)).replace(/\s+/g, ' ').trim()
     if (!text) continue
     const sizes = [run, ...Array.from(run.querySelectorAll('[font-size]'))]
       .map((t) => parseFloat(t.getAttribute('font-size') ?? '0'))
@@ -346,4 +367,36 @@ function addText(el: Element, m: Matrix, ctx: WalkContext) {
       bold: bold || styled.some((t) => t.getAttribute('font-weight') === 'bold'),
     })
   }
+}
+
+/**
+ * Text is drawn in an ordinary font, which has no SMuFL glyphs: a metronome mark's note (Verovio writes " = 60")
+ * would show as a box. These become the Unicode music symbols most fonts have.
+ */
+const SMUFL_TEXT: Record<string, string> = {
+  '': '\u{1D15C}', // breve
+  '': '\u{1D15D}', // whole
+  '': '\u{1D15E}', // half, stem up
+  '': '\u{1D15E}',
+  '': '♩', // quarter, stem up
+  '': '♩',
+  '': '♪', // eighth, stem up
+  '': '♪',
+  '': '\u{1D161}', // 16th
+  '': '\u{1D161}',
+  '': '.', // augmentation dot
+}
+
+function plainNotes(text: string): string {
+  return text.replace(/[-]/g, (c) => SMUFL_TEXT[c] ?? '')
+}
+
+/** An element's text as drawn: without the <title> tooltips Verovio puts in some (a page head's "title" label). */
+function visibleText(el: Element): string {
+  let out = ''
+  for (const node of Array.from(el.childNodes)) {
+    if (node.nodeType === 3) out += node.textContent ?? ''
+    else if (node.nodeType === 1 && (node as Element).localName !== 'title') out += visibleText(node as Element)
+  }
+  return out
 }

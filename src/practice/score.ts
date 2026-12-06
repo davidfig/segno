@@ -4,14 +4,20 @@
  * Read from Verovio's timemap (the same timing its MIDI output uses), so it follows the engraving exactly. A tied
  * note is one sound: its continuation is folded into the note it is tied from. Notes that start together (a double
  * stop, a chord) are one event.
+ *
+ * Pitches are what the instrument sounds, since that's what the microphone hears: a part for a transposing
+ * instrument (B♭ trumpet, horn in F, clarinet in A) carries its transposition in Verovio's staffDef (`trans.semi`),
+ * and each note is moved by it. `transpose` keeps the offset so a note can be named as the player reads it.
  */
 
 export interface ScoreEvent {
   index: number
   /** Verovio ids of the notes that start here (tie continuations left out). */
   ids: string[]
-  /** Written pitches as MIDI numbers, low to high. */
+  /** Sounding pitches as MIDI numbers, low to high (written pitch for a part that isn't transposed). */
   midi: number[]
+  /** Semitones from written to sounding: -2 for a B♭ trumpet, 0 for most parts. */
+  transpose: number
   /** Onset in quarter notes from the start, and length in quarter notes (ties included). */
   q: number
   dur: number
@@ -50,6 +56,24 @@ export function readTimeline(tk: TimelineSource, mei: string): ScoreEvent[] {
     return at
   }
 
+  // each note's staff, for its staff's transposition (the last staffDef for that staff before the note wins)
+  const transposeOf = new Map<string, number>()
+  const staffTranspose = new Map<string, number>()
+  let staffN = ''
+  for (const m of mei.matchAll(/<staffDef\b[^>]*>|<staff\b[^>]*>|<note\b[^>]*>/g)) {
+    const tag = m[0]
+    const n = /\sn="([^"]+)"/.exec(tag)?.[1]
+    if (tag.startsWith('<staffDef')) {
+      if (n) staffTranspose.set(n, Number(/trans\.semi="(-?\d+)"/.exec(tag)?.[1] ?? staffTranspose.get(n) ?? 0))
+    } else if (tag.startsWith('<staff')) {
+      staffN = n ?? staffN
+    } else {
+      const id = /xml:id="([^"]+)"/.exec(tag)?.[1]
+      const semi = staffTranspose.get(staffN) ?? 0
+      if (id && semi) transposeOf.set(id, semi)
+    }
+  }
+
   const barOf = new Map<string, number>()
   for (const m of mei.matchAll(/<measure\b[^>]*xml:id="([^"]+)"/g)) barOf.set(m[1], barOf.size + 1)
 
@@ -65,6 +89,7 @@ export function readTimeline(tk: TimelineSource, mei: string): ScoreEvent[] {
     const ids: string[] = []
     const midi: number[] = []
     let dur = 0
+    let transpose = 0
     for (const id of entry.on ?? []) {
       const { pitch, duration } = tk.getMIDIValuesForElement(id)
       const quarters = (duration / 60000) * tempo
@@ -80,7 +105,8 @@ export function readTimeline(tk: TimelineSource, mei: string): ScoreEvent[] {
       }
       if (!Number.isFinite(pitch) || pitch <= 0) continue
       ids.push(id)
-      midi.push(pitch)
+      transpose = transposeOf.get(id) ?? 0
+      midi.push(pitch + transpose)
       dur = Math.max(dur, quarters)
     }
     if (!ids.length) continue
@@ -88,6 +114,7 @@ export function readTimeline(tk: TimelineSource, mei: string): ScoreEvent[] {
       index: events.length,
       ids,
       midi: [...new Set(midi)].sort((a, b) => a - b),
+      transpose,
       q,
       dur,
       ms: entry.tstamp,

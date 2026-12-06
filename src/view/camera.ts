@@ -57,6 +57,8 @@ export class Camera {
     lastX: number
     lastTime: number
   } | null = null
+  /** A quick tap that didn't move, in view pixels: returns true when it was used, so it doesn't turn the page. */
+  onTap: ((x: number, y: number) => boolean) | null = null
   private wheelTotal = 0
   private wheelTurned = false
   private wheelTimer = 0
@@ -307,6 +309,13 @@ export class Camera {
     if (this.pointers.size < 2) this.pinch = null
     if (this.pointers.size === 2) this.startPinch()
     if (this.pointers.size === 0) this.element.classList.remove('dragging')
+    if (press && !press.moved && e.type !== 'pointercancel' && performance.now() - press.time <= 400 && this.onTap) {
+      const [px, py] = this.local(e)
+      if (this.onTap(px, py)) {
+        this.press = null
+        return
+      }
+    }
     if (!press || !this.fitted || e.type === 'pointercancel') return
     this.press = null
     if (!press.moved) {
