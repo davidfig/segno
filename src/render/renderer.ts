@@ -18,6 +18,14 @@ export const THEME = {
   shadow: rgba('#3a2f20', 0.08),
   ink: rgba('#1c1915'),
   highlight: rgba('#e8a33d', 0.18),
+  /** Practice: the follow cursor, and the review's marks by kind. */
+  follow: '#e8a33d',
+  marks: {
+    'not-heard': '#6b7d99',
+    wrong: '#d0453a',
+    intonation: '#e08a1e',
+    rhythm: '#7b5cc4',
+  } as Record<string, string>,
   /** Opacity of the desk-coloured veil over pages outside the spread being read. */
   fadedPage: 0.6,
 }
@@ -123,6 +131,7 @@ export class Renderer {
   private highlightBuffer: WebGLBuffer
   private highlightCount = 0
   private pageFade: number[] = []
+  private labels: Label[] = []
   private lineBuffer: WebGLBuffer | null = null
   private lineCount = 0
   private outlineBuffer: WebGLBuffer | null = null
@@ -219,15 +228,34 @@ export class Renderer {
     this.coverCount = cover.length / 14
   }
 
+  /** Coloured words over the music (the review's marks), drawn with the page text. */
+  setLabels(labels: Label[]) {
+    this.labels = labels
+  }
+
   /** How far each page is faded into the desk, 0 (clear) to 1 (`THEME.fadedPage`). */
   setPageFade(fade: number[]) {
     this.pageFade = fade
   }
 
-  /** Soft highlights behind the music, in world rectangles. */
-  setHighlights(rects: { x0: number; y0: number; x1: number; y1: number }[]) {
+  /**
+   * Soft highlights behind the music: world rectangles (bars) and discs (noteheads), each in its own colour or the
+   * theme's highlight.
+   */
+  setHighlights(rects: Highlight[], discs: Disc[] = []) {
     const data: number[] = []
-    for (const r of rects) rect(data, r.x0, r.y0, r.x1 - r.x0, r.y1 - r.y0, THEME.highlight)
+    for (const r of rects) rect(data, r.x0, r.y0, r.x1 - r.x0, r.y1 - r.y0, r.color ? rgba(r.color, r.alpha ?? 0.18) : THEME.highlight)
+    for (const d of discs) {
+      const c = rgba(d.color, d.alpha ?? 0.35)
+      const n = 32
+      for (let i = 0; i < n; i++) {
+        const a0 = (i / n) * Math.PI * 2
+        const a1 = ((i + 1) / n) * Math.PI * 2
+        data.push(d.x, d.y, ...c)
+        data.push(d.x + Math.cos(a0) * d.r, d.y + Math.sin(a0) * d.r, ...c)
+        data.push(d.x + Math.cos(a1) * d.r, d.y + Math.sin(a1) * d.r, ...c)
+      }
+    }
     const gl = this.gl
     gl.bindBuffer(gl.ARRAY_BUFFER, this.highlightBuffer)
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(data), gl.DYNAMIC_DRAW)
@@ -385,6 +413,15 @@ export class Renderer {
       ctx.textAlign = t.anchor === 'middle' ? 'center' : t.anchor === 'end' ? 'right' : 'left'
       ctx.fillText(t.text, t.x, t.y)
     }
+    for (const l of this.labels) {
+      if (l.size * cam.scale < 2) continue
+      ctx.font = `600 ${l.size}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`
+      ctx.textAlign = 'center'
+      ctx.fillStyle = l.color
+      ctx.globalAlpha = l.alpha ?? 1
+      ctx.fillText(l.text, l.x, l.y)
+    }
+    ctx.globalAlpha = 1
     // a desk-coloured veil over pages not being read; on this canvas it covers the WebGL music and the text alike
     const [r, g, b] = THEME.desk.map((v) => Math.round(v * 255))
     this.scene.pages.forEach((p, i) => {
@@ -394,6 +431,33 @@ export class Renderer {
       ctx.fillRect(p.x, p.y, p.width + 40, p.height + 60) // with its shadow
     })
   }
+}
+
+export interface Highlight {
+  x0: number
+  y0: number
+  x1: number
+  y1: number
+  color?: string
+  alpha?: number
+}
+
+export interface Disc {
+  x: number
+  y: number
+  r: number
+  color: string
+  alpha?: number
+}
+
+/** Centred on x, baseline at y, world units. */
+export interface Label {
+  x: number
+  y: number
+  text: string
+  size: number
+  color: string
+  alpha?: number
 }
 
 function rect(out: number[], x: number, y: number, w: number, h: number, c: number[]) {

@@ -12,7 +12,20 @@
       <canvas id="text"></canvas>
     </div>
     <div id="status">Loading…</div>
-    <button id="reset" type="button" hidden>Fit page</button>
+    <div id="controls">
+      <button id="demo" type="button" hidden title="Dev only: play a synthetic bass take with known mistakes">Demo take</button>
+      <button id="listen" type="button">Listen</button>
+      <button id="reset" type="button" hidden>Fit page</button>
+    </div>
+    <aside id="review" hidden>
+      <header>
+        <h2>Review</h2>
+        <button id="review-close" type="button" aria-label="Close the review">×</button>
+      </header>
+      <p id="review-summary"></p>
+      <ol id="review-places"></ol>
+      <footer><button id="review-clear" type="button">Clear marks</button></footer>
+    </aside>
     <select id="paper" aria-label="Paper size">
       <option value="auto">Auto</option>
       <option value="a4">A4</option>

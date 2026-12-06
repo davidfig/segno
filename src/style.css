@@ -41,10 +41,15 @@ body {
   pointer-events: none;
 }
 
-#reset {
+#controls {
   position: fixed;
   right: 12px;
   bottom: 10px;
+  display: flex;
+  gap: 8px;
+}
+
+#controls button {
   padding: 6px 14px;
   border: 0;
   border-radius: 6px;
@@ -69,10 +74,112 @@ body {
   cursor: pointer;
 }
 
-#reset:hover {
+#controls button:hover {
   background: rgba(40, 36, 30, 0.95);
 }
 
-#reset[hidden] {
+#controls button[hidden],
+#review[hidden] {
   display: none;
+}
+
+#listen.on {
+  background: #b8452f;
+}
+
+#listen.on:hover {
+  background: #a33b27;
+}
+
+#review {
+  position: fixed;
+  top: 52px;
+  right: 12px;
+  bottom: 56px;
+  width: 300px;
+  max-width: calc(100vw - 24px);
+  display: flex;
+  flex-direction: column;
+  border-radius: 10px;
+  background: rgba(250, 248, 244, 0.97);
+  box-shadow: 0 6px 24px rgba(40, 30, 15, 0.18);
+  color: #2a251f;
+  font-size: 13px;
+}
+
+#review header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 12px 0 14px;
+}
+
+#review h2 {
+  margin: 0;
+  font-size: 15px;
+}
+
+#review-close {
+  border: 0;
+  background: none;
+  font-size: 20px;
+  line-height: 1;
+  color: #6b6256;
+  cursor: pointer;
+}
+
+#review-summary {
+  margin: 6px 14px 8px;
+  color: #5b5348;
+}
+
+#review-places {
+  flex: 1;
+  overflow-y: auto;
+  margin: 0;
+  padding: 0 6px;
+  list-style: none;
+}
+
+#review-places > li {
+  padding: 6px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+#review-places > li:hover,
+#review-places > li.focused {
+  background: rgba(232, 163, 61, 0.16);
+}
+
+#review-places .bar {
+  font-weight: 600;
+}
+
+#review-places ul {
+  margin: 2px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+#review-places .dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 6px;
+  border-radius: 50%;
+  vertical-align: 1px;
+}
+
+#review footer {
+  padding: 8px 14px 12px;
+}
+
+#review-clear {
+  padding: 5px 12px;
+  border: 1px solid rgba(40, 36, 30, 0.25);
+  border-radius: 6px;
+  background: none;
+  font: inherit;
+  cursor: pointer;
 }

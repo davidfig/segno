@@ -8,7 +8,7 @@ without losing sharpness.
 
 ```bash
 pnpm install
-pnpm dev        # http://localhost:5230/
+pnpm dev        # http://localhost:5240/
 ```
 
 ## Credits

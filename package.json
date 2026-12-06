@@ -6,12 +6,14 @@
   "type": "module",
   "description": "Music for players: a library, a music stand and a practice partner. Reads PDFs into real music and draws it with WebGL.",
   "scripts": {
-    "dev": "vite --port 5230 --strictPort",
-    "build": "tsc --noEmit && vite build",
-    "preview": "vite preview --port 5231 --strictPort",
-    "typecheck": "tsc --noEmit"
+    "dev": "vite --port 5240 --strictPort",
+    "build": "pnpm typecheck && vite build",
+    "preview": "vite preview --port 5241 --strictPort",
+    "typecheck": "tsc --noEmit && tsc -p tools",
+    "practice:check": "node --import ./tools/ts-hook.mjs tools/practice-check.ts"
   },
   "devDependencies": {
+    "@types/node": "^26.6.11",
     "typescript": "^7.0.2",
     "vite": "^8.4.1"
   },

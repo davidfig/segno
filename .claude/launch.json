@@ -5,7 +5,7 @@
       "name": "dev",
       "runtimeExecutable": "pnpm",
       "runtimeArgs": ["dev"],
-      "port": 5230
+      "port": 5240
     }
   ]
 }

@@ -17,8 +17,9 @@ export interface ScoreEvent {
   dur: number
   /** Onset at the score's own tempo, ms. */
   ms: number
-  /** Id of the measure the event is in. */
+  /** Id of the measure the event is in, and its number counting every bar from 1 (as the status line does). */
   measureId: string
+  bar: number
 }
 
 /** The parts of Verovio's toolkit this needs, so it runs in Node too. */
@@ -48,6 +49,9 @@ export function readTimeline(tk: TimelineSource, mei: string): ScoreEvent[] {
     for (let guard = 0; tiedFrom.has(at) && guard < 64; guard++) at = tiedFrom.get(at)!
     return at
   }
+
+  const barOf = new Map<string, number>()
+  for (const m of mei.matchAll(/<measure\b[^>]*xml:id="([^"]+)"/g)) barOf.set(m[1], barOf.size + 1)
 
   const timemap = tk.renderToTimemap({ includeMeasures: true })
   const events: ScoreEvent[] = []
@@ -88,6 +92,7 @@ export function readTimeline(tk: TimelineSource, mei: string): ScoreEvent[] {
       dur,
       ms: entry.tstamp,
       measureId,
+      bar: barOf.get(measureId) ?? 0,
     }
     events.push(event)
     for (const id of ids) byRoot.set(id, event)

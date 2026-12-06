@@ -3,8 +3,10 @@
 Music software for players (strings, winds, brass, voice): a library of your parts, a music stand that reads them,
 and a practice partner that listens. It turns PDFs into real music (MusicXML) and draws it with its own WebGL renderer.
 
-Commands: `pnpm dev` (port 5230) · `pnpm typecheck` · `pnpm build`. Run `typecheck` before finishing any change.
-In dev, `window.segno` exposes `{ camera, scene, renderer }` for poking at the view from the console.
+Commands: `pnpm dev` (port 5240) · `pnpm typecheck` · `pnpm build` · `pnpm practice:check`. Run `typecheck` before
+finishing any change, and `practice:check` after any change under `src/practice/`.
+In dev, `window.segno` exposes `{ camera, scene, renderer, timeline, listener, demo }` for poking at the view from the
+console; `segno.demo(fromBar, toBar, jumpAfter, jumpTo)` plays a synthetic take (no jump unless given, except in the default bars 18–40).
 
 ## How it runs
 
@@ -38,6 +40,17 @@ Scan → user's own ai → MusicXML ──────────────�
 - `src/view/camera.ts` — reads like a music stand: pages sit side by side and the view fits one page, or a two-page
   spread on a wide screen. Turns move one page (arrows, Page Up/Down, Space, edge tap, swipe, scroll). Pinch or
   ctrl/⌘ + wheel zooms about the pointer and pans freely; the Fit page button (or Escape) fits the spread again.
+- `src/practice/` — the practice partner, DOM-free except `listener.ts` and `capture-worklet.ts`:
+  - `score.ts` — the timeline: Verovio's timemap as `ScoreEvent`s (onsets in playing order, ties folded in, double stops
+    as one event, bar numbers).
+  - `capture-worklet.ts` → `listener.ts` — mic (echo cancellation, noise suppression, auto gain all off) or any
+    AudioNode, downsampled to ~24 kHz → `session.ts`, which runs `pitch-tracker.ts` (YIN, `yin.ts`, ported from
+    music-companion) → `segmenter.ts` (frames → played notes) → `follower.ts` (live position, passes) and, on Stop,
+    `review.ts` (per-pass alignment → not heard, a different note, intonation, rhythm).
+  - Pitches compare as pitch classes (a bass reads an octave down); a double stop also matches the fundamental its two
+    notes share, which is what YIN hears.
+  - `synth.ts` — a synthetic bass take with planted mistakes, for `tools/practice-check.ts` (Node, via
+    `tools/ts-hook.mjs`) and the dev-only Demo take button.
 - `tools/pdf-reader-prototype/` — the Python glyph reader that proved the approach; the reference for the TS port.
 - `public/samples/` — test music. `koussevitzky-concerto-bass.musicxml` is the bass part read from the Trapkus edition
   (CC BY 4.0) by the prototype.
