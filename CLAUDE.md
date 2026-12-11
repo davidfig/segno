@@ -84,6 +84,7 @@ Scan → user's own ai → MusicXML ──────────────�
   thread. One layout runs at a time, and a newer request replaces one still waiting (`engrave` resolves it to null).
   Line breaks: Verovio breaks lines itself, except that a file's encoded system break is kept where the bar numbers
   start again, at a new study or movement (`section-breaks.ts`); other encoded breaks are the maker's layout and go.
+  Each section is then its own MEI mdiv (`sections.ts`), so its last line isn't stretched to the margin.
 - `src/layout/paper.ts` — A4 or Letter: the user's setting (Paper size in the Settings panel top right, kept in localStorage), else the
   scanned page's size (the MusicXML `<defaults>`), else the user's region.
 - `src/layout/bar-numbers.ts` — which bars show their number (Bar numbers in Settings, kept in localStorage): the start

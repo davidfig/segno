@@ -11,6 +11,7 @@
  */
 import { readPageText, type PageText } from './credits'
 import { sectionBreaksOnly } from './section-breaks'
+import { splitSections } from './sections'
 import type { ScoreEvent } from '../practice/score'
 import type { WorkerPage, WorkerRequest, WorkerResponse } from './verovio-worker'
 
@@ -125,16 +126,26 @@ async function layOut(musicxml: string, options: EngraveOptions): Promise<Engrav
       mnumInterval: 1,
       // the timeline has each bar once, as on the page (see practice/score.ts)
       expandNever: true,
+      // each study or movement is an mdiv, so its last line isn't stretched (sections.ts)
+      mdivAll: true,
       // each bar's number from the MusicXML on its SVG group (data-n), to match bars to what was read from a PDF
       svgAdditionalAttribute: ['measure@n'],
     },
   })
   const pageText = readPageText(musicxml, { width: pageWidth * 10, height: pageHeight * 10, margin: MARGIN * 10 })
-  const mei = withReservedRoom(original, pageText)
+  const mei = prepared(original, pageText)
   const timeline = await ask<ScoreEvent[]>({ type: 'render', mei, original }, (page) =>
     options.onPage?.({ ...page, pageText, margin: MARGIN * 10 }),
   )
   return { timeline }
+}
+
+/** The MEI ready to lay out: room kept for the page text, and each section on its own; null to lay out what was read. */
+function prepared(mei: string, pageText: PageText): string | null {
+  const doc = new DOMParser().parseFromString(mei, 'application/xml')
+  if (doc.querySelector('parsererror') || !reserveRoom(doc, pageText)) return null
+  splitSections(doc) // after the room is kept, so every section's score definition keeps it
+  return new XMLSerializer().serializeToString(doc)
 }
 
 /**
@@ -142,11 +153,9 @@ async function layOut(musicxml: string, options: EngraveOptions): Promise<Engrav
  * credits are placed by Segno, the foot (copyright line, page number) on every page. Verovio sizes a head or foot by
  * its content, so the systems start below the head and stop above the foot.
  */
-function withReservedRoom(mei: string, pageText: PageText): string | null {
-  const doc = new DOMParser().parseFromString(mei, 'application/xml')
-  if (doc.querySelector('parsererror')) return null
+function reserveRoom(doc: Document, pageText: PageText): boolean {
   const scoreDef = doc.getElementsByTagNameNS(MEI_NS, 'scoreDef')[0]
-  if (!scoreDef) return null
+  if (!scoreDef) return false
   const placed = pageText.marks.some((m) => m.where === 'head')
   for (const old of Array.from(scoreDef.children)) {
     if (old.localName === 'pgFoot' || (placed && old.localName === 'pgHead')) old.remove()
@@ -165,5 +174,5 @@ function withReservedRoom(mei: string, pageText: PageText): string | null {
   }
   if (placed) spacer('pgHead', 'first', pageText.headHeight)
   spacer('pgFoot', 'all', pageText.footHeight)
-  return new XMLSerializer().serializeToString(doc)
+  return true
 }
