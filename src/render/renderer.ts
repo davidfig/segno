@@ -159,6 +159,9 @@ export class Renderer {
     this.scene = scene
     const gl = this.gl
     const ink = THEME.ink
+    for (const old of [this.solidBuffer, this.dotBuffer, this.lineBuffer, this.outlineBuffer, this.instanceBuffer, this.coverBuffer]) {
+      gl.deleteBuffer(old)
+    }
 
     // pages, with a soft two-step shadow
     const solid: number[] = []

@@ -1,0 +1,88 @@
+/**
+ * Sound in the browser: the microphone (or any AudioNode, for the demo take) → capture worklet → blocks of samples on
+ * the main thread. The practice partner and the tuner both listen through it.
+ *
+ * The microphone is opened with echo cancellation, noise suppression and automatic gain all off: each of them bends
+ * pitch and level, which is what they measure.
+ */
+import workletUrl from './capture-worklet.ts?worker&url'
+
+export type Source = 'microphone' | ((context: AudioContext) => AudioNode)
+
+export class Capture {
+  private context: AudioContext | null = null
+  private stream: MediaStream | null = null
+  private node: AudioWorkletNode | null = null
+
+  /**
+   * Start, at about `targetRate` samples a second (the device's own rate if not given). `receiver` is given the rate
+   * it came to, and returns what to call with each block. Rejects with an AbortError if stopped while starting, such
+   * as while the browser asks for the microphone.
+   */
+  async start(source: Source, receiver: (sampleRate: number) => (samples: Float32Array) => void, targetRate = Infinity) {
+    this.stop()
+    const context = new AudioContext({ latencyHint: 'interactive' })
+    this.context = context
+    const checkCurrent = () => {
+      if (this.context !== context) throw new DOMException('Stopped while starting', 'AbortError')
+    }
+    try {
+      await context.resume()
+      checkCurrent()
+      await context.audioWorklet.addModule(workletUrl)
+      checkCurrent()
+      let input: AudioNode
+      if (source === 'microphone') {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 },
+        })
+        if (this.context !== context) for (const track of stream.getTracks()) track.stop()
+        checkCurrent()
+        this.stream = stream
+        input = context.createMediaStreamSource(stream)
+      } else {
+        input = source(context)
+      }
+      const factor = Math.max(1, Math.round(context.sampleRate / targetRate))
+      const receive = receiver(context.sampleRate / factor)
+      const node = new AudioWorkletNode(context, 'segno-capture', {
+        numberOfInputs: 1,
+        numberOfOutputs: 1,
+        channelCount: 1,
+        channelCountMode: 'explicit',
+        processorOptions: { factor },
+      })
+      node.port.onmessage = (e: MessageEvent<Float32Array>) => this.context === context && receive(e.data)
+      // a worklet runs only while it is part of a graph that reaches the output; this keeps it there, silently
+      const mute = context.createGain()
+      mute.gain.value = 0
+      node.connect(mute).connect(context.destination)
+      input.connect(node)
+      this.node = node
+    } catch (err) {
+      if (this.context !== context) {
+        context.close().catch(() => {})
+        throw new DOMException('Stopped while starting', 'AbortError')
+      }
+      this.stop()
+      throw err
+    }
+  }
+
+  stop() {
+    this.node?.port.close()
+    this.node?.disconnect()
+    this.node = null
+    for (const track of this.stream?.getTracks() ?? []) track.stop()
+    this.stream = null
+    this.context?.close().catch(() => {})
+    this.context = null
+  }
+}
+
+/** What to tell the user when starting fails. */
+export function captureProblem(err: unknown) {
+  return err instanceof DOMException && err.name === 'NotAllowedError'
+    ? 'Segno needs the microphone to listen'
+    : `Could not listen: ${err instanceof Error ? err.message : err}`
+}

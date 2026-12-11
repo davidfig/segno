@@ -13,6 +13,7 @@
     "practice:check": "node --import ./tools/ts-hook.mjs tools/practice-check.ts",
     "practice:listen": "node --import ./tools/ts-hook.mjs tools/practice-listen.ts",
     "practice:suite": "node --import ./tools/ts-hook.mjs tools/practice-suite.ts",
+    "tuner:check": "node --import ./tools/ts-hook.mjs tools/tuner-check.ts",
     "pdf:check": "node --import ./tools/ts-hook.mjs tools/pdf-check.ts",
     "deploy": "wrangler deploy"
   },

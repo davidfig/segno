@@ -13,7 +13,7 @@ back for review; if something breaks, fix it forward in the next ship. (This ove
 files" and "ask before committing" rules, for this repo only.)
 
 Commands: `pnpm dev` (port 5240) · `pnpm typecheck` · `pnpm build` · `pnpm practice:suite` · `pnpm practice:check` ·
-`pnpm practice:listen` · `pnpm pdf:check`. Run `typecheck` before finishing any change, and `practice:suite` after any change under
+`pnpm practice:listen` · `pnpm tuner:check` · `pnpm pdf:check`. Run `typecheck` before finishing any change, and `practice:suite` after any change under
 `src/practice/`: it must pass, and when a change makes things better, `practice:suite --update` keeps the gains.
 - `practice:suite [filter] [--update]` — practice:check on 18 cases (passages clean and rough, two tempos, skips
   (some next to the same note again) and wrong double stops), in parallel, against `tools/practice-baseline.json`.
@@ -28,6 +28,8 @@ Commands: `pnpm dev` (port 5240) · `pnpm typecheck` · `pnpm build` · `pnpm pr
   prints every bar exactly as the Python prototype does, so the two can be diffed (`OUT=x.musicxml` writes the
   MusicXML). After any change under `src/pdf/`, run it on `tools/pdf-reader-prototype/samples/` and check the bar
   counts in that folder's README still hold.
+- `tuner:check` — synthetic tones a known number of cents off, through `src/tuner`; run it after any change there or in
+  `yin.ts` or `pitch-tracker.ts`.
 - `practice:listen <recording> [fromBar toBar]` — a real recording (WAV, or a phone's m4a via afconvert/ffmpeg)
   through the same pipeline; reports what it heard, where it followed, and the review. No answer key.
 
@@ -77,14 +79,15 @@ Scan → user's own ai → MusicXML ──────────────�
   by one); scans get an error.
 - `src/layout/verovio.ts` — MusicXML → laid-out SVG pages with Verovio (WebAssembly). The SVG is only an interchange
   format; it never goes in the DOM. Verovio itself runs in a worker (`verovio-worker.ts`: load, render, timeline), so
-  the stand stays live during a layout; steps that need the DOM (page text, the room kept for it) stay on the main
+  the stand stays live during a layout, and it posts each page as it is drawn: the first spread goes on the stand at
+  once (`SceneBuilder`, `show` in main.ts), the rest follow, and the timeline comes last (Listen waits for it); steps that need the DOM (page text, the room kept for it) stay on the main
   thread. One layout runs at a time, and a newer request replaces one still waiting (`engrave` resolves it to null).
   Line breaks: Verovio breaks lines itself, except that a file's encoded system break is kept where the bar numbers
   start again, at a new study or movement (`section-breaks.ts`); other encoded breaks are the maker's layout and go.
 - `src/layout/paper.ts` — A4 or Letter: the user's setting (Paper size in the Settings panel top right, kept in localStorage), else the
   scanned page's size (the MusicXML `<defaults>`), else the user's region.
 - `src/layout/bar-numbers.ts` — which bars show their number (Bar numbers in Settings, kept in localStorage): the start
-  of each line by default, or also every 5th or 10th bar, or every bar. Verovio numbers every bar; `buildScene` drops
+  of each line by default, or also every 5th or 10th bar, or every bar. Verovio numbers every bar; `SceneBuilder` drops
   the rest.
 - `src/layout/credits.ts` — page text: the MusicXML `<credit>`s (title, composer, editor, copyright) placed where the
   source page had them, scaled to the page, and page numbers (outer bottom corner, from page 2). A file with no
@@ -103,10 +106,10 @@ Scan → user's own ai → MusicXML ──────────────�
 - `src/view/camera.ts` — reads like a music stand: pages sit side by side and the view fits one page, or a two-page
   spread on a wide screen. Turns move one page (arrows, Page Up/Down, Space, edge tap, swipe, scroll). Pinch or
   ctrl/⌘ + wheel zooms about the pointer and pans freely; the Fit page button (or Escape) fits the spread again.
-- `src/practice/` — the practice partner, DOM-free except `listener.ts` and `capture-worklet.ts`:
-  - `score.ts` — the timeline: Verovio's timemap as `ScoreEvent`s (onsets in playing order, ties folded in, double stops
+- `src/practice/` — the practice partner, DOM-free except `capture.ts`, `listener.ts` and `capture-worklet.ts`:
+  - `score.ts` — the timeline: Verovio's timemap as `ScoreEvent`s (onsets in page order, repeats not played out, ties folded in, double stops
     as one event, bar numbers).
-  - `capture-worklet.ts` → `listener.ts` — mic (echo cancellation, noise suppression, auto gain all off) or any
+  - `capture-worklet.ts` → `capture.ts` (shared with the tuner) → `listener.ts` — mic (echo cancellation, noise suppression, auto gain all off) or any
     AudioNode, downsampled to ~24 kHz → `session.ts`, which runs `pitch-tracker.ts` (YIN, `yin.ts`, ported from
     music-companion) → `segmenter.ts` (frames → played notes) → `follower.ts` (live position, passes) and, on Stop,
     `review.ts` (per-pass alignment → not heard, a different note, intonation, rhythm).
@@ -121,6 +124,10 @@ Scan → user's own ai → MusicXML ──────────────�
     notes share, which is what YIN hears.
   - `synth.ts` — a synthetic bass take with planted mistakes, for `tools/practice-check.ts` (Node, via
     `tools/ts-hook.mjs`) and the dev-only Demo take button.
+- `src/tuner/` — the tuner (Tuner button): the note being played, named as the chosen instrument reads it, and how many
+  cents flat or sharp. `tuner.ts` (DOM-free) steadies the practice partner's pitch tracker, and reads notes above
+  ~600 Hz again at the full input rate; `instruments.ts` has each instrument's transposition (written minus sounding
+  semitones); `tuner-view.ts` is the panel. In dev, `segno.tuner.open((ctx) => node)` tunes any AudioNode.
 - `tools/pdf-reader-prototype/` — the Python glyph reader that proved the approach and the reference for `src/pdf`;
   `samples/` holds public-domain test parts (MuseScore 4, Finale).
 - `public/samples/` — test music. `koussevitzky-concerto-bass.musicxml` is the bass part read from the Trapkus edition

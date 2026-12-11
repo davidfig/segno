@@ -4,7 +4,8 @@
  *
  * - `load`: set the options, read the MusicXML, answer with Verovio's MEI.
  * - `render`: read the MEI given (the page head and foot swapped for spacers), or keep what `load` read; answer with
- *   every page's SVG and the timeline.
+ *   each page's SVG as soon as it is drawn (so the stand can show the first pages while the rest come), then the
+ *   timeline.
  */
 import createVerovioModule from 'verovio/wasm'
 import { VerovioToolkit } from 'verovio/esm'
@@ -14,7 +15,15 @@ export type WorkerRequest =
   | { id: number; type: 'load'; musicxml: string; options: object }
   | { id: number; type: 'render'; mei: string | null; original: string }
 
-export type WorkerResponse = { id: number; error?: string; result?: unknown }
+/** A page on the way to a render's result. */
+export interface WorkerPage {
+  svg: string
+  index: number
+  count: number
+}
+
+/** A request's answer, or, when `page` is set, one page of it with the answer still to come. */
+export type WorkerResponse = { id: number; error?: string; result?: unknown; page?: WorkerPage }
 
 const toolkit = createVerovioModule().then((module) => new VerovioToolkit(module))
 
@@ -28,10 +37,9 @@ self.onmessage = async (e: MessageEvent<WorkerRequest>) => {
       post({ id: req.id, result: tk.getMEI() })
     } else {
       if (req.mei && !tk.loadData(req.mei)) throw new Error('Verovio could not read its own MEI')
-      const pages: string[] = []
-      for (let i = 1; i <= tk.getPageCount(); i++) pages.push(tk.renderToSVG(i))
-      const timeline = readTimeline(tk, req.mei ?? req.original)
-      post({ id: req.id, result: { pages, timeline } })
+      const count = tk.getPageCount()
+      for (let index = 0; index < count; index++) post({ id: req.id, page: { svg: tk.renderToSVG(index + 1), index, count } })
+      post({ id: req.id, result: readTimeline(tk, req.mei ?? req.original) })
     }
   } catch (err) {
     post({ id: req.id, error: err instanceof Error ? err.message : String(err) })

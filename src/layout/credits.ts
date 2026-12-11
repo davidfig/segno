@@ -148,9 +148,12 @@ export function placePageText(
   pageText: PageText,
   pages: { x: number; y: number; width: number }[],
   margin: number,
+  /** The first page to place text on, when the ones before it have theirs. */
+  from = 0,
 ): Text[] {
   const out: Text[] = []
   pages.forEach((page, i) => {
+    if (i < from) return
     for (const { where: w, ...mark } of pageText.marks) {
       if (w === 'head' && i > 0) continue
       out.push({ ...mark, x: page.x + mark.x, y: page.y + mark.y })

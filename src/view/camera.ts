@@ -104,6 +104,11 @@ export class Camera {
     this.showPage(0, false)
   }
 
+  /** The same pages with more after them: the view stays where it is. */
+  extendPages(pages: PageRect[]) {
+    this.pages = pages
+  }
+
   /**
    * Fit the spread holding page `index` to the view. Spreads start on pages 1, 3, 5… (0, 2, 4… here), like a book
    * opened flat; a last page on its own sits on the left at the same size.

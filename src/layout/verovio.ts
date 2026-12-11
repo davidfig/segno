@@ -6,24 +6,29 @@
  * Segno from the file's credits (src/layout/credits.ts); Verovio keeps the room for it.
  *
  * Verovio runs in a worker (verovio-worker.ts), so the stand stays live while a score is laid out; the steps that need
- * the DOM (the page text and the room kept for it) run here.
+ * the DOM (the page text and the room kept for it) run here. Pages come one at a time as they are drawn, and the
+ * timeline after the last, so the music is on the stand without waiting for all of it.
  */
 import { readPageText, type PageText } from './credits'
 import { sectionBreaksOnly } from './section-breaks'
 import type { ScoreEvent } from '../practice/score'
-import type { WorkerRequest, WorkerResponse } from './verovio-worker'
+import type { WorkerPage, WorkerRequest, WorkerResponse } from './verovio-worker'
 
 export interface EngraveOptions {
   /** Page size in Verovio pixels, tenths of a millimetre (world units are 10× these). A4 by default. */
   pageWidth?: number
   pageHeight?: number
+  /** Called with each page as it is drawn, in order. */
+  onPage?: (page: EngravedPage) => void
 }
 
-export interface Engraved {
-  pages: string[]
+export interface EngravedPage extends WorkerPage {
   pageText: PageText
   /** Page margin, world units. */
   margin: number
+}
+
+export interface Engraved {
   /** The notes in playing order, for following and reviewing a take. */
   timeline: ScoreEvent[]
 }
@@ -37,15 +42,19 @@ const SVG_NS = 'http://www.w3.org/2000/svg'
 
 let worker: Worker | null = null
 let nextId = 0
-const waiting = new Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void }>()
+const waiting = new Map<
+  number,
+  { resolve: (v: unknown) => void; reject: (e: Error) => void; onPage?: (page: WorkerPage) => void }
+>()
 
 type Request = WorkerRequest extends infer R ? (R extends WorkerRequest ? Omit<R, 'id'> : never) : never
 
-function ask<T>(req: Request): Promise<T> {
+function ask<T>(req: Request, onPage?: (page: WorkerPage) => void): Promise<T> {
   if (!worker) {
     worker = new Worker(new URL('./verovio-worker.ts', import.meta.url), { type: 'module' })
     worker.onmessage = (e: MessageEvent<WorkerResponse>) => {
       const w = waiting.get(e.data.id)
+      if (e.data.page) return w?.onPage?.(e.data.page)
       waiting.delete(e.data.id)
       if (e.data.error !== undefined) w?.reject(new Error(e.data.error))
       else w?.resolve(e.data.result)
@@ -58,7 +67,7 @@ function ask<T>(req: Request): Promise<T> {
   }
   const id = nextId++
   return new Promise<T>((resolve, reject) => {
-    waiting.set(id, { resolve: resolve as (v: unknown) => void, reject })
+    waiting.set(id, { resolve: resolve as (v: unknown) => void, reject, onPage })
     worker!.postMessage({ ...req, id } as WorkerRequest)
   })
 }
@@ -69,7 +78,7 @@ let running: Promise<unknown> | null = null
 let queued: { run: () => void; drop: () => void } | null = null
 
 /**
- * MusicXML → laid-out pages, off the main thread. Resolves to null when a later call has replaced this one before it
+ * MusicXML → laid-out pages, off the main thread: each to `onPage` as it is drawn. Resolves to null when a later call has replaced this one before it
  * started.
  */
 export function engrave(musicxml: string, options: EngraveOptions = {}): Promise<Engraved | null> {
@@ -114,14 +123,18 @@ async function layOut(musicxml: string, options: EngraveOptions): Promise<Engrav
       // room under the head for the first system's bar numbers (the default, one staff space, lets them touch)
       bottomMarginHeader: 6,
       mnumInterval: 1,
+      // the timeline has each bar once, as on the page (see practice/score.ts)
+      expandNever: true,
       // each bar's number from the MusicXML on its SVG group (data-n), to match bars to what was read from a PDF
       svgAdditionalAttribute: ['measure@n'],
     },
   })
   const pageText = readPageText(musicxml, { width: pageWidth * 10, height: pageHeight * 10, margin: MARGIN * 10 })
   const mei = withReservedRoom(original, pageText)
-  const { pages, timeline } = await ask<{ pages: string[]; timeline: ScoreEvent[] }>({ type: 'render', mei, original })
-  return { pages, pageText, margin: MARGIN * 10, timeline }
+  const timeline = await ask<ScoreEvent[]>({ type: 'render', mei, original }, (page) =>
+    options.onPage?.({ ...page, pageText, margin: MARGIN * 10 }),
+  )
+  return { timeline }
 }
 
 /**

@@ -168,7 +168,8 @@ body {
 
 #paper .segno-select-button,
 #bar-numbers .segno-select-button,
-#public-instrument .segno-select-button {
+#public-instrument .segno-select-button,
+#tuner .segno-select-button {
   padding: 4px 8px;
   border: 1px solid rgba(40, 36, 30, 0.2);
   background: #fff;
@@ -177,7 +178,8 @@ body {
 
 #paper .segno-select-button:hover,
 #bar-numbers .segno-select-button:hover,
-#public-instrument .segno-select-button:hover {
+#public-instrument .segno-select-button:hover,
+#tuner .segno-select-button:hover {
   border-color: rgba(40, 36, 30, 0.4);
 }
 
@@ -186,8 +188,14 @@ body {
 }
 
 #controls button[hidden],
-#review[hidden] {
+#review[hidden],
+#tuner[hidden] {
   display: none;
+}
+
+#listen:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
 
 #listen.on {
@@ -289,6 +297,130 @@ body {
   background: none;
   font: inherit;
   cursor: pointer;
+}
+
+/* --- the tuner: a panel over the foot of the stand */
+
+#tuner {
+  position: fixed;
+  left: 50%;
+  bottom: 56px;
+  transform: translateX(-50%);
+  box-sizing: border-box;
+  width: 380px;
+  max-width: calc(100vw - 24px);
+  max-height: calc(100vh - 116px);
+  overflow-y: auto;
+  padding: 10px 16px 16px;
+  border-radius: 10px;
+  background: rgba(250, 248, 244, 0.97);
+  box-shadow: 0 6px 24px rgba(40, 30, 15, 0.18);
+  color: #2a251f;
+  font-size: 13px;
+  text-align: center;
+  z-index: 2;
+}
+
+#tuner header,
+#tuner .tuner-choices,
+#tuner .tuner-scale {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+#tuner h2 {
+  margin: 0;
+  font-size: 15px;
+}
+
+#tuner-close {
+  border: 0;
+  background: none;
+  font-size: 20px;
+  line-height: 1;
+  color: #6b6256;
+  cursor: pointer;
+}
+
+#tuner .tuner-choices {
+  margin: 8px 0 10px;
+}
+
+#tuner-a4 {
+  flex: none;
+}
+
+#tuner-note {
+  font-size: 88px;
+  font-weight: 600;
+  line-height: 1.1;
+}
+
+#tuner-note sub {
+  margin-left: 3px;
+  font-size: 26px;
+  font-weight: 400;
+  vertical-align: baseline;
+  color: #6b6256;
+}
+
+#tuner-other {
+  min-height: 1.3em;
+  color: #6b6256;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 50 cents flat to 50 sharp; a tick every 10, true in the middle */
+#tuner-meter {
+  position: relative;
+  height: 44px;
+  margin: 12px 0 6px;
+  background:
+    linear-gradient(#2a251f, #2a251f) 50% 50% / 2px 100% no-repeat,
+    linear-gradient(90deg, transparent 45%, rgba(47, 143, 138, 0.22) 45% 55%, transparent 55%),
+    repeating-linear-gradient(90deg, rgba(40, 36, 30, 0.3) 0 1px, transparent 1px calc(10% - 0.1px)) 0 50% / 100% 14px no-repeat;
+}
+
+#tuner-needle {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 6px;
+  margin-left: -3px;
+  border-radius: 3px;
+  background: #2a251f;
+  opacity: 0;
+  transition: left 80ms linear;
+}
+
+#tuner.heard #tuner-needle {
+  opacity: 1;
+}
+
+#tuner.in-tune #tuner-needle {
+  background: #2f8f8a;
+}
+
+#tuner.heard:not(.sounding) :is(#tuner-note, #tuner-needle, #tuner-says) {
+  opacity: 0.4;
+}
+
+#tuner .tuner-scale {
+  color: #6b6256;
+}
+
+#tuner-says {
+  min-height: 1.3em;
+  margin: 2px 0 0;
+  font-size: 17px;
+  font-variant-numeric: tabular-nums;
+}
+
+#tuner.in-tune #tuner-says {
+  color: #20736f;
 }
 
 /* --- the piece: library button and part picker, top left */

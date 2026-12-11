@@ -1,13 +1,15 @@
 import './ui/select'
 import type { SegnoSelect } from './ui/select'
-import { engrave } from './layout/verovio'
+import { engrave, type EngravedPage } from './layout/verovio'
 import { placePageText } from './layout/credits'
 import { saveBarNumbers, savedBarNumbers, type BarNumbers } from './layout/bar-numbers'
 import { choosePaper, savedPaperChoice, savePaperChoice, type PaperChoice } from './layout/paper'
-import { buildScene, type Measure, type NotePlace, type Scene } from './layout/scene'
+import { SceneBuilder, type Measure, type NotePlace, type Scene } from './layout/scene'
 import { Renderer, THEME, type Disc, type Highlight, type Label } from './render/renderer'
 import { Camera } from './view/camera'
-import { Listener, type Source } from './practice/listener'
+import { captureProblem, type Source } from './practice/capture'
+import { Listener } from './practice/listener'
+import { tunerView } from './tuner/tuner-view'
 import type { FindingKind, Review } from './practice/review'
 import type { ScoreEvent } from './practice/score'
 import type { PracticeSession } from './practice/session'
@@ -319,6 +321,7 @@ const TURN_AHEAD_SECONDS = 2.5
 
 async function startListening(source: Source) {
   if (!timeline.length) return
+  tuner.close()
   clearReview()
   followIndex = null
   followPage = -1
@@ -329,10 +332,9 @@ async function startListening(source: Source) {
   try {
     practice = await listener.start(timeline, source)
   } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') return // stopped, or started again, meanwhile
     stopListening(false)
-    status.textContent = err instanceof DOMException && err.name === 'NotAllowedError'
-      ? 'Segno needs the microphone to listen'
-      : `Could not listen: ${err instanceof Error ? err.message : err}`
+    status.textContent = captureProblem(err)
     return
   }
   practice.follower.hint = () => {
@@ -356,7 +358,8 @@ function turnAhead() {
   if (!practice || !scene || !camera.fitted || !practice.follower.locked) return
   const lastShown = Math.min(scene.pages.length - 1, camera.page + camera.spread - 1)
   const next = lastShown + 1
-  if (followPage !== lastShown || next >= scene.pages.length || turnedAheadFrom === lastShown) return
+  // (no places while the music is being laid out again)
+  if (firstOnPage[next] === undefined || followPage !== lastShown || next >= scene.pages.length || turnedAheadFrom === lastShown) return
   const left = practice.follower.timeUntil(firstOnPage[next], practice.now)
   if (left < TURN_AHEAD_SECONDS) {
     turnedAheadFrom = lastShown
@@ -395,8 +398,16 @@ function stopListening(showReview = true) {
 listenButton.addEventListener('click', () => {
   // let page-turn pedals (Space, Page Down) reach the music rather than this button
   listenButton.blur()
-  if (practice || listener.listening) stopListening()
+  if (listenButton.classList.contains('on')) stopListening() // also while the browser asks for the microphone
   else startListening('microphone')
+})
+
+// --- the tuner: it and the practice partner take turns with the microphone
+
+const tuner = tunerView(() => {
+  if (listenButton.classList.contains('on')) stopListening()
+  settingsPanel.hidden = true
+  libraryPanel.hidden = true
 })
 
 // --- the review
@@ -748,8 +759,16 @@ window.addEventListener('drop', (e) => {
 /** Counts calls to show, so a layout that finishes after a newer one was asked for is dropped. */
 let showing = 0
 
+const FIRST_SPREAD = 2 // pages laid out before any show, so a wide screen opens on a whole spread
+const BATCH_MS = 400 // how often pages still coming are added to the stand
+
 async function show(xml: string) {
   const call = ++showing
+  if (xml !== source) {
+    // other music: what's known about the notes on the stand no longer holds (the same music laid out again keeps it)
+    timeline = []
+    listenButton.disabled = true
+  }
   source = xml
   doubts = doubtfulBars(original, piece?.part ?? null)
   originalCard.hidden = true
@@ -757,26 +776,46 @@ async function show(xml: string) {
   const { paper, source: from } = choosePaper(paperSelect.value as PaperChoice, xml)
   // "Auto" says what it picked, and why
   paperSelect.setLabel('auto', from === 'setting' ? 'Auto' : `Auto (${paper.label}, from the ${from === 'score' ? 'score' : 'region'})`)
+  // pages go on the stand as they come: the first spread at once, then the rest in batches (each is a full upload)
+  const builder = new SceneBuilder({ barNumbers: barNumbersSelect.value as BarNumbers })
+  let firstShown = 0
+  let lastShown = 0
+  const onPage = ({ svg, index, count, pageText, margin }: EngravedPage) => {
+    if (call !== showing) return
+    const next = builder.scene
+    builder.addPage(svg)
+    next.texts.push(...placePageText(pageText, next.pages, margin, index))
+    const last = index === count - 1
+    const now = performance.now()
+    if (!last && (firstShown ? now - lastShown < BATCH_MS : index < FIRST_SPREAD - 1)) return
+    scene = next
+    obstacleCache.delete(next)
+    renderer.setScene(next)
+    if (firstShown) {
+      camera.extendPages([...next.pages])
+    } else {
+      firstShown = now
+      hovered = null
+      places = []
+      firstOnPage = []
+      renderer.resize()
+      camera.resize(stage.clientWidth, stage.clientHeight)
+      camera.setPages([...next.pages])
+    }
+    updateOverlay()
+    lastShown = performance.now()
+  }
   const engraved = await working(`Laying out ${piece?.title ?? 'the music'}…`, () =>
-    engrave(xml, { pageWidth: paper.width, pageHeight: paper.height }),
+    engrave(xml, { pageWidth: paper.width, pageHeight: paper.height, onPage }),
   )
   if (!engraved || call !== showing) return
-  const laidOut = performance.now()
-  scene = buildScene(engraved.pages, { barNumbers: barNumbersSelect.value as BarNumbers })
-  scene.texts.push(...placePageText(engraved.pageText, scene.pages, engraved.margin))
   timeline = engraved.timeline
   placeEvents()
-  renderer.setScene(scene)
-  renderer.resize()
-  camera.resize(stage.clientWidth, stage.clientHeight)
-  camera.setPages(scene.pages)
   updateOverlay()
+  listenButton.disabled = !timeline.length
   status.textContent = idleStatus()
-  if (import.meta.env.DEV) Object.assign(window, { segno: { camera, scene, renderer, timeline, demo, listener } })
-  console.info(
-    `engraved in ${Math.round(laidOut - started)} ms, scene in ${Math.round(performance.now() - laidOut)} ms`,
-  )
-  dirty = true
+  if (import.meta.env.DEV) Object.assign(window, { segno: { camera, scene, renderer, timeline, demo, listener, tuner } })
+  console.info(`first pages in ${Math.round(firstShown - started)} ms, all in ${Math.round(performance.now() - started)} ms`)
 }
 
 // --- dev only: a synthetic take, played aloud through the same listener, for trying this without an instrument

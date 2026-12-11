@@ -108,8 +108,9 @@ export interface SceneOptions {
   barNumbers?: BarNumbers
 }
 
-export function buildScene(svgPages: string[], options: SceneOptions = {}): Scene {
-  const scene: Scene = {
+/** Builds a scene a page at a time, as the pages are engraved. */
+export class SceneBuilder {
+  readonly scene: Scene = {
     glyphs: [],
     instances: [],
     fills: [],
@@ -122,12 +123,17 @@ export function buildScene(svgPages: string[], options: SceneOptions = {}): Scen
     width: 0,
     height: 0,
   }
-  const glyphIndex = new Map<string, number>()
-  const parser = new DOMParser()
-  // pages sit side by side, left to right, like a spread on a music stand
-  let x = 0
-  svgPages.forEach((svgText, pageNumber) => {
-    const doc = parser.parseFromString(svgText, 'image/svg+xml')
+  private glyphIndex = new Map<string, number>()
+  private parser = new DOMParser()
+
+  constructor(private options: SceneOptions = {}) {}
+
+  /** Add the next page, to the right of the ones before it, like a spread on a music stand. */
+  addPage(svgText: string) {
+    const { scene, glyphIndex, options } = this
+    const pageNumber = scene.pages.length
+    const x = pageNumber ? scene.width + PAGE_GAP : 0
+    const doc = this.parser.parseFromString(svgText, 'image/svg+xml')
     const root = doc.documentElement
     if (options.barNumbers) pruneBarNumbers(root, options.barNumbers, pageNumber === 0)
     const inner = root.querySelector('svg.definition-scale') as SVGElement | null
@@ -152,10 +158,8 @@ export function buildScene(svgPages: string[], options: SceneOptions = {}): Scen
 
     const ctx: WalkContext = { scene, local, page: pageNumber, measure: -1, staffLines: null, note: null, head: false }
     if (inner) walk(inner, multiply([1, 0, 0, 1, x, 0], IDENTITY), ctx)
-    x += page.width + PAGE_GAP
-  })
-  scene.width = Math.max(0, x - PAGE_GAP)
-  return scene
+    scene.width = x + page.width
+  }
 }
 
 function glyphFrom(key: string, g: Element): GlyphDef {

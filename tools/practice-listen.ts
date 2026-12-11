@@ -28,6 +28,7 @@ if (!file) {
 const [standFrom, standTo] = rest.map(Number)
 
 const tk = new VerovioToolkit(await createVerovioModule())
+tk.setOptions({ expandNever: true }) // as the stand has it (src/layout/verovio.ts)
 if (!tk.loadData(readFileSync(SAMPLE, 'utf8'))) throw new Error('Verovio could not read the sample')
 const timeline = readTimeline(tk, tk.getMEI())
 
