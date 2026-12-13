@@ -537,6 +537,11 @@ const libraryError = document.getElementById('library-error')!
 const piecesList = document.getElementById('pieces')!
 const partSelect = document.getElementById('part') as SegnoSelect
 const fileInput = document.getElementById('file-input') as HTMLInputElement
+// iPadOS and iOS grey out every file whose type they can't map from `accept`, and .musicxml and .mxl have no system
+// type there, so offer all files; score-file.ts says what it can't read. (iPadOS reports itself as a Mac with touch.)
+if (/iPad|iPhone|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1)) {
+  fileInput.removeAttribute('accept')
+}
 const dropOverlay = document.getElementById('drop')!
 
 let piece: Piece | null = null
