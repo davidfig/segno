@@ -1294,3 +1294,10 @@ segno-select[hidden] {
     transform: scale(1.6);
   }
 }
+
+#metronome-where {
+  margin: 0 0 2px;
+  min-height: 1.3em;
+  color: #6b6256;
+  font-variant-numeric: tabular-nums;
+}

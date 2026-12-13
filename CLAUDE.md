@@ -127,8 +127,12 @@ Scan → user's own ai → MusicXML ──────────────�
   - `synth.ts` — a synthetic bass take with planted mistakes, for `tools/practice-check.ts` (Node, via
     `tools/ts-hook.mjs`) and the dev-only Demo take button.
 - `src/metronome/` — the metronome (Metronome button): a click on every beat, the bar's first brighter, tempo by −/+,
-  slider or tap, each piece keeping its own tempo (else its marked one), beats from the time signature (`readMeter`;
-  6/8 in dotted beats). Listen can count in a bar first, and clicks on with it if asked. The click is band-passed
+  slider or tap. It follows the notation bar by bar (`bar-map.ts`, from the part's MusicXML, bars counted as the
+  timeline counts them, a multi-bar rest as one bar as Verovio makes it): each bar's time signature (6/8 in dotted
+  beats), a pickup's beats as the last of its bar (counted in up to its first), and tempo marks as a share of the
+  player's tempo (each piece keeps its own; no rit.). It starts at the first bar of the page on the stand. Listen can
+  count in a bar first, and clicks on with it if asked; while it follows, the metronome moves to where the player went
+  (`moveTo`) when that is more than 1½ beats off. The click is band-passed
   noise, so it has no pitch; the metronome and the listener share one AudioContext (`sharedAudio`), and the listener
   tells the segmenter when each click reaches the mic (`Segmenter.click`), which then takes no onset, re-attack,
   chroma-only note, wild pitch reading, silence or unclear sound from it. In dev, `segno.metronome`.

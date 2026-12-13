@@ -48,7 +48,15 @@ export class Listener {
     this.passClicks()
   }
 
-  private passClicks() {
+  /** A time on the session's clock (seconds of input) on the shared audio context's clock, once capture has begun. */
+  contextTime(sessionTime: number): number | null {
+    const start = this.capture.startTime
+    const context = this.capture.audioContext
+    if (start === null || !context) return null
+    return start + sessionTime - ((context.outputLatency || context.baseLatency || 0) + INPUT_LAG)
+  }
+
+    private passClicks() {
     const start = this.capture.startTime
     const context = this.capture.audioContext
     if (start === null || !context || !this.session || !this.clicks.length) return

@@ -1,6 +1,11 @@
 /**
  * The metronome: a click on every beat, the first of each bar stronger, with a bar counted in before Listen.
  *
+ * It follows the music's notation bar by bar (`bar-map.ts`): each bar's time signature, a pickup's few beats (the last
+ * of its bar, so not accented), and the tempo marks, as a share of the player's own tempo: set ♩ = 60 where the score
+ * marks ♩ = 120, and a later ♩ = 90 plays at 45. It doesn't slow for a rit. With Listen it is moved to where the
+ * player is when they go somewhere else (`moveTo`), after a repeat or a jump.
+ *
  * The click is a short burst of band-passed noise, not a beep: it has no pitch, so the practice partner, which listens
  * through the same microphone the click reaches, never hears it as a note. It still makes a burst of new energy, like
  * an attack, so the listener is told when each click sounds and looks past it (`Segmenter.click`).
@@ -9,6 +14,7 @@
  * time even when the page is busy drawing. `clickSamples` is DOM-free, so the Node check mixes the same click into its
  * synthetic takes.
  */
+import type { BarInfo } from './bar-map'
 
 /** How a piece's bar divides into beats: 4/4 is four quarter beats, 6/8 two dotted-quarter beats. */
 export interface Meter {
@@ -23,37 +29,14 @@ export const MIN_BPM = 30
 export const MAX_BPM = 240
 
 /**
- * The first time signature in a MusicXML file, as beats: compound meters (6/8, 9/8, 12/8, 6/4) count in dotted beats,
- * as players count them; the rest count in the lower number's note value (3/4 in quarters, 2/2 in halves).
+ * A time signature as beats, as players count them: compound meters (6/8, 9/8, 12/8, 6/4) in dotted beats, the rest in
+ * the lower number's note value (3/4 in quarters, 2/2 in halves, 5/8 in eighths).
  */
-export function readMeter(xml: string): Meter {
-  const m = /<time\b[^>]*>\s*<beats>\s*(\d+)\s*<\/beats>\s*<beat-type>\s*(\d+)\s*<\/beat-type>/.exec(xml)
-  if (!m) return DEFAULT_METER
-  const count = Number(m[1])
-  const unit = Number(m[2])
+export function meterOf(count: number, unit: number): Meter {
   if (!(count > 0 && unit > 0)) return DEFAULT_METER
   const unitQuarters = 4 / unit
   if (count % 3 === 0 && count > 3 && unit >= 4) return { beats: count / 3, beatQuarters: unitQuarters * 3 }
   return { beats: count, beatQuarters: unitQuarters }
-}
-
-const BEAT_UNITS: Record<string, number> = { whole: 4, half: 2, quarter: 1, eighth: 0.5, '16th': 0.25 }
-
-/**
- * The piece's first tempo in beats a minute, for `meter`'s beat: from its metronome mark (♩ = 60, ♩. = 72), else from
- * a `<sound tempo>` (quarters a minute), else null.
- */
-export function readTempo(xml: string, meter: Meter): number | null {
-  const mark = /<metronome\b[^>]*>([\s\S]*?)<\/metronome>/.exec(xml)?.[1]
-  if (mark) {
-    const unit = /<beat-unit>\s*([a-z0-9]+)\s*<\/beat-unit>/.exec(mark)?.[1]
-    const dotted = /<beat-unit-dot\s*\/>/.test(mark)
-    const perMinute = Number(/<per-minute>\s*([\d.]+)/.exec(mark)?.[1])
-    const quarters = unit ? BEAT_UNITS[unit] : undefined
-    if (quarters && perMinute > 0) return clampBpm((perMinute * quarters * (dotted ? 1.5 : 1)) / meter.beatQuarters)
-  }
-  const sound = Number(/<sound\b[^>]*\btempo="([\d.]+)"/.exec(xml)?.[1])
-  return sound > 0 ? clampBpm(sound / meter.beatQuarters) : null
 }
 
 export const clampBpm = (bpm: number) => Math.round(Math.max(MIN_BPM, Math.min(MAX_BPM, bpm)))
@@ -112,12 +95,18 @@ export function clickSamples(sampleRate: number, accent: boolean): Float32Array 
 export interface Beat {
   /** Beats from the start, the count-in included. */
   index: number
-  /** Beat in the bar, from 0. */
+  /** The bar (index into the bar map, 0 for the first), or -1 in the count-in. */
+  bar: number
+  /** Beat in the bar's meter, from 0: the first is accented. A pickup starts on a later one. */
   inBar: number
+  /** Beats in the bar's meter, and the beat's length in quarters. */
+  meter: Meter
   /** Whether it is part of the counted-in bar. */
   countIn: boolean
   /** When it sounds, on the audio context's clock (seconds). */
   time: number
+  /** How long it lasts, seconds. */
+  seconds: number
 }
 
 let shared: AudioContext | null = null
@@ -132,12 +121,32 @@ export function sharedAudio(): AudioContext {
   return shared
 }
 
+const MOVE_BEATS = 1.5 // beats the player is from where the metronome is before it moves there
 const LOOKAHEAD = 0.12 // seconds of clicks booked ahead
 const WAKE_MS = 25
 
+/** Where the next beat is: a bar of the map and a beat of it (counted from the bar's first, not the meter's). */
+interface Place {
+  bar: number
+  beat: number
+}
+
 export class Metronome {
-  bpm = 60
+  private _bars: BarInfo[] = []
+  /** The music's bars; with none, bars of `meter` without end. */
+  get bars(): BarInfo[] {
+    return this._bars
+  }
+  set bars(bars: BarInfo[]) {
+    this._bars = bars
+    this.starts = []
+  }
+  /** With no bars, or when `ownMeter` is set: the beats of every bar. */
   meter: Meter = DEFAULT_METER
+  /** Count this meter in every bar instead of the score's (the player's choice). */
+  ownMeter = false
+  /** Quarter notes a minute where the score marks its first tempo (or everywhere, if it marks none). */
+  qpm = 60
   /** Clicks you hear; off, the beat is only shown. */
   sound = true
   volume = 0.8
@@ -145,7 +154,7 @@ export class Metronome {
   onSchedule: (beat: Beat) => void = () => {}
   /** Every beat as it sounds (near enough: on the next animation frame after), for a light that pulses with it. */
   onBeat: (beat: Beat) => void = () => {}
-  /** It stopped by itself, after a count-in alone. */
+  /** It stopped by itself: after a count-in alone, or at the end of the music. */
   onStop: () => void = () => {}
 
   private context: AudioContext | null = null
@@ -153,26 +162,81 @@ export class Metronome {
   private buffers: { accent: AudioBuffer; plain: AudioBuffer } | null = null
   private timer = 0
   private raf = 0
-  private next: Beat | null = null
+  /** The next beat to book: its time, and its place (null in the count-in). */
+  private next: { index: number; time: number; place: Place | null; countIn: number } | null = null
   private booked: Beat[] = []
-  private lastTime = 0
-  private countInBeats = 0
+  private last: Beat | null = null
   private countInOnly = false
+  private startBar = 0
+  private starts: number[] = []
 
   get running() {
     return this.context !== null
   }
 
-  /** Seconds a beat lasts at the current tempo. */
+  /** Whether the bars come from the score. */
+  private get scored() {
+    return this.bars.length > 0 && !this.ownMeter
+  }
+
+  /** The bar the metronome is in (the one sounding, or where it starts), as an index into the bar map. */
+  get bar(): number {
+    const last = this.last
+    return last && last.bar >= 0 ? last.bar : this.startBar
+  }
+
+  /** The score's tempo marks as a share of the first: 1 where nothing else is marked. */
+  private ratio(bar: number): number {
+    if (!this.scored) return 1
+    const first = this.bars[0]?.qpm
+    const here = this.bars[Math.max(0, Math.min(bar, this.bars.length - 1))]?.qpm
+    return first && here ? here / first : 1
+  }
+
+  meterAt(bar: number): Meter {
+    if (!this.scored) return this.meter
+    return this.bars[Math.max(0, Math.min(bar, this.bars.length - 1))].meter
+  }
+
+  /** Beats a minute in `bar` (in its meter's beat), as the player hears it. */
+  bpmAt(bar: number): number {
+    return (this.qpm * this.ratio(bar)) / this.meterAt(bar).beatQuarters
+  }
+
+  /** Beats a minute the score marks in `bar`, in its meter's beat, or null if it marks no tempo. */
+  markedBpmAt(bar: number): number | null {
+    if (!this.scored) return null
+    const qpm = this.bars[Math.max(0, Math.min(bar, this.bars.length - 1))]?.qpm
+    return qpm ? qpm / this.meterAt(bar).beatQuarters : null
+  }
+
+  /** Seconds a beat lasts in the bar the metronome is in. */
   get beatSeconds() {
-    return 60 / this.bpm
+    return 60 / this.bpmAt(this.bar)
+  }
+
+  /** Set the tempo as beats a minute in `bar` (default: the bar it is in); the rest of the music keeps its proportions. */
+  setBpm(bpm: number, bar = this.bar) {
+    const target = Math.max(MIN_BPM, Math.min(MAX_BPM, bpm))
+    this.qpm = (target * this.meterAt(bar).beatQuarters) / this.ratio(bar)
+    // running: the next beat comes at the new spacing from the last one
+    if (this.next && this.context && this.last) {
+      const seconds = this.beatLength(this.last.bar >= 0 ? this.last.bar : this.startBar)
+      this.next.time = Math.max(this.context.currentTime + 0.02, this.last.time + seconds)
+    }
+  }
+
+  /** Where to start, when not running: a bar index. */
+  setStart(bar: number) {
+    this.startBar = Math.max(0, this.scored ? Math.min(bar, this.bars.length - 1) : bar)
+    if (!this.running) this.last = null
   }
 
   /**
-   * Start clicking, `countIn` bars first, on the audio clock the listener shares (`sharedAudio`); with `countInOnly`,
-   * stop after them. `at` is when the first beat sounds (default: just after now).
+   * Start clicking at the start bar, `countIn` bars first, on the audio clock the listener shares (`sharedAudio`); with
+   * `countInOnly`, stop after them.
    */
-  async start(options: { countIn?: number; countInOnly?: boolean; at?: number } = {}) {
+  async start(options: { countIn?: number; countInOnly?: boolean } = {}) {
     this.stop()
     const context = sharedAudio()
     this.context = context
@@ -185,18 +249,25 @@ export class Metronome {
     this.gain = context.createGain()
     this.gain.gain.value = this.volume
     this.gain.connect(context.destination)
-    this.countInBeats = Math.max(0, Math.round(options.countIn ?? 0)) * this.meter.beats
-    this.countInOnly = !!options.countInOnly && this.countInBeats > 0
-    this.next = { index: 0, inBar: 0, countIn: this.countInBeats > 0, time: options.at ?? context.currentTime + 0.08 }
+    // a bar counted in, up to the start bar's first beat: a pickup's own bar, or a whole one first if that leaves too few
+    const lead = this.scored ? this.bars[this.startBar].firstBeat : 0
+    const countIn = options.countIn ? (lead >= 2 ? lead : this.meterAt(this.startBar).beats + lead) : 0
+    this.countInOnly = !!options.countInOnly && countIn > 0
+    const place = countIn ? null : this.firstPlace(this.startBar)
+    this.next = countIn || place ? { index: 0, time: context.currentTime + 0.08, place, countIn } : null
     this.booked = []
+    this.last = null
     this.schedule()
     this.timer = window.setInterval(() => this.schedule(), WAKE_MS)
     const pulse = () => {
       this.raf = requestAnimationFrame(pulse)
       const now = context.currentTime - (context.outputLatency || 0)
-      while (this.booked.length && this.booked[0].time <= now) this.onBeat(this.booked.shift()!)
-      // after a count-in alone, stop once its last beat has had its moment
-      if (!this.next && !this.booked.length && now > this.lastTime + this.beatSeconds * 0.5) {
+      while (this.booked.length && this.booked[0].time <= now) {
+        this.last = this.booked.shift()!
+        this.onBeat(this.last)
+      }
+      // after a count-in alone, or the music's last beat, stop once the last beat has had its moment
+      if (!this.next && !this.booked.length && (!this.last || now > this.last.time + this.last.seconds * 0.5)) {
         this.stop()
         this.onStop()
       }
@@ -212,21 +283,66 @@ export class Metronome {
     this.context = null
     this.next = null
     this.booked = []
+    this.last = null
   }
 
-  /** Change the tempo while running: the next beat comes at the new spacing from the last one. */
-  setBpm(bpm: number) {
-    const before = this.beatSeconds
-    this.bpm = clampBpm(bpm)
-    if (this.next && this.context) {
-      const last = this.next.time - before
-      this.next.time = Math.max(this.context.currentTime + 0.02, last + this.beatSeconds)
+  /** Quarters from the start of the music to the start of `bar`. */
+  barStart(bar: number): number {
+    if (this.starts.length !== this.bars.length + 1) {
+      this.starts = [0]
+      for (let b = 0; b < this.bars.length; b++) this.starts.push(this.starts[b] + this.barQuarters(b))
     }
+    return this.starts[Math.max(0, Math.min(bar, this.bars.length))]
+  }
+
+  /**
+   * The player is at `quarters` from the start of the music (as `barStart` counts) at `time` on the audio clock: when
+   * that is somewhere else (a repeat, a jump back, a skip), carry on from there, on the same beat grid. Playing a little
+   * ahead of or behind the clicks changes nothing: that is the player's to fix, not the metronome's.
+   */
+  moveTo(quarters: number, time: number) {
+    const next = this.next
+    if (!next || !this.scored || next.countIn > next.index) return
+    let b = 0
+    while (b + 1 < this.bars.length && this.barStart(b + 1) <= quarters) b++
+    // where the player will be at the next beat, at the tempo of the bar they are in
+    const ahead = ((next.time - time) * this.qpm * this.ratio(b)) / 60
+    const at = quarters + ahead
+    if (next.place) {
+      const nb = this.bars[next.place.bar]
+      const here = this.barStart(next.place.bar) + (nb.firstBeat + next.place.beat) * nb.meter.beatQuarters - nb.offset
+      if (Math.abs(at - here) < MOVE_BEATS * this.meterAt(b).beatQuarters) return
+    }
+    let pos = at - this.barStart(b)
+    while (b < this.bars.length && pos >= this.barQuarters(b) - 1e-6) {
+      pos -= this.barQuarters(b)
+      b++
+    }
+    if (b >= this.bars.length) return
+    const info = this.bars[b]
+    const beat = Math.max(0, Math.round((info.offset + pos) / info.meter.beatQuarters) - info.firstBeat)
+    const place = beat >= info.beats ? this.firstPlace(b + 1) : { bar: b, beat }
+    if (place) next.place = place
   }
 
   setVolume(volume: number) {
     this.volume = volume
     if (this.gain) this.gain.gain.value = volume
+  }
+
+  private barQuarters(bar: number) {
+    return this.bars[bar].quarters
+  }
+
+  private beatLength(bar: number) {
+    return 60 / this.bpmAt(bar)
+  }
+
+  /** The first beat at or after the start of `bar` (a pickup with no beat in it has none), or null at the end. */
+  private firstPlace(bar: number): Place | null {
+    if (!this.scored) return { bar, beat: 0 }
+    while (bar < this.bars.length && this.bars[bar].beats === 0) bar++
+    return bar < this.bars.length ? { bar, beat: 0 } : null
   }
 
   private buffer(context: AudioContext, accent: boolean) {
@@ -236,11 +352,31 @@ export class Metronome {
     return buffer
   }
 
+  /** The beat at `next`, and the one after it. */
+  private beatAt(next: NonNullable<Metronome['next']>): Beat {
+    const counting = next.index < next.countIn
+    if (counting || !next.place) {
+      const meter = this.meterAt(this.startBar)
+      return { index: next.index, bar: -1, inBar: next.index % meter.beats, meter, countIn: true, time: next.time, seconds: this.beatLength(this.startBar) }
+    }
+    const { bar, beat } = next.place
+    const meter = this.meterAt(bar)
+    if (!this.scored) return { index: next.index, bar, inBar: beat % meter.beats, meter, countIn: false, time: next.time, seconds: this.beatLength(bar) }
+    // the beat lasts to the next one, or to the bar's end when that comes sooner (a bar short of its meter)
+    const info = this.bars[bar]
+    const at = (info.firstBeat + beat) * meter.beatQuarters
+    const until = Math.min(at + meter.beatQuarters, info.offset + info.quarters)
+    const seconds = this.beatLength(bar) * Math.max(0.25, (until - at) / meter.beatQuarters)
+    // (in a multi-bar rest, the beats of each of its bars in turn)
+    return { index: next.index, bar, inBar: (info.firstBeat + beat) % meter.beats, meter, countIn: false, time: next.time, seconds }
+  }
+
   private schedule() {
     const context = this.context
-    if (!context || !this.next || !this.buffers || !this.gain) return
+    if (!context || !this.buffers || !this.gain) return
     while (this.next && this.next.time < context.currentTime + LOOKAHEAD) {
-      const beat: Beat = this.next
+      const next = this.next
+      const beat = this.beatAt(next)
       if (this.sound) {
         const node = context.createBufferSource()
         node.buffer = beat.inBar === 0 ? this.buffers.accent : this.buffers.plain
@@ -249,18 +385,31 @@ export class Metronome {
         this.onSchedule(beat)
       }
       this.booked.push(beat)
-      this.lastTime = beat.time
-      const index: number = beat.index + 1
-      if (this.countInOnly && index >= this.countInBeats) {
-        this.next = null
-        return
+      const index = next.index + 1
+      if (beat.countIn) {
+        if (index < next.countIn) next.place = null
+        else if (this.countInOnly) {
+          this.next = null
+          return
+        } else {
+          next.place = this.firstPlace(this.startBar)
+          if (!next.place) {
+            this.next = null
+            return
+          }
+        }
+      } else {
+        const { bar, beat: b } = next.place!
+        const beats = this.scored ? this.bars[bar].beats : Infinity
+        next.place = b + 1 < beats ? { bar, beat: b + 1 } : this.firstPlace(bar + 1)
+        if (!next.place) {
+          // the end of the music
+          this.next = null
+          return
+        }
       }
-      this.next = {
-        index,
-        inBar: index % this.meter.beats,
-        countIn: index < this.countInBeats,
-        time: beat.time + this.beatSeconds,
-      }
+      next.index = index
+      next.time = beat.time + beat.seconds
     }
   }
 }

@@ -66,7 +66,12 @@ function updatePageFade(dt: number): boolean {
   return moving
 }
 
-camera.onChange = () => (dirty = true)
+/** Set once the metronome is: where it would start follows the page on the stand. */
+let refreshMetronome = () => {}
+camera.onChange = () => {
+  dirty = true
+  refreshMetronome()
+}
 camera.onFitChange = (fitted) => (resetButton.hidden = fitted)
 resetButton.addEventListener('click', () => camera.reset())
 
@@ -350,12 +355,19 @@ async function startListening(source: Source) {
     await metronomeUi.start(1, metronomeUi.listenMode === 'count')
   }
   // the tempo the player is keeping to, until the follower has heard enough to say
-  if (metronome.running) practice.follower.secondsPerQuarter = metronome.beatSeconds / metronome.meter.beatQuarters
+  if (metronome.running) practice.follower.secondsPerQuarter = metronome.beatSeconds / metronome.meterAt(metronome.bar).beatQuarters
   practice.follower.hint = () => {
     const after = camera.page + camera.spread
     return { first: firstOnPage[camera.page] ?? 0, last: (firstOnPage[after] ?? timeline.length) - 1 }
   }
-  practice.onFollow = (update) => {
+  practice.onFollow = (update, note) => {
+    // the metronome counts on from wherever the player went (a repeat, a jump back)
+    const metronome = metronomeUi.metronome
+    const session = practice
+    if (metronome.running && session?.follower.locked) {
+      const at = listener.contextTime(note.start)
+      if (at !== null) metronome.moveTo(timeline[update.index].q, at)
+    }
     followIndex = update.index
     const page = places[update.index]?.page ?? -1
     // act on the moment the player reaches another page, never continuously, so a turn by hand isn't fought
@@ -430,15 +442,20 @@ const tuner = tunerView(() => {
 
 // --- the metronome: on its own, or with Listen, which hears its clicks and looks past them
 
-const metronomeUi = metronomeView(() => tuner.close())
+const metronomeUi = metronomeView(
+  () => tuner.close(),
+  // the first bar of the page on the stand (the left page of a spread), counted as the timeline counts them
+  () => (scene?.measures.find((m) => m.page === camera.page)?.index ?? 0) + 1,
+)
+refreshMetronome = () => metronomeUi.refresh()
 metronomeUi.metronome.onSchedule = (beat) => listener.click(beat.time)
 metronomeUi.onBeat = (beat) => {
   if (!beat.countIn || !practice) return
   countingIn = true
-  const beats = metronomeUi.metronome.meter.beats
+  const beats = beat.meter.beats
   status.textContent = lastStatus = `Counting in · ${beat.inBar + 1} of ${beats}`
   // the status goes back to the follower when the bar's last beat is over
-  if (beat.inBar === beats - 1) setTimeout(() => (countingIn = false), metronomeUi.metronome.beatSeconds * 1000)
+  if (beat.inBar === beats - 1) setTimeout(() => (countingIn = false), beat.seconds * 1000)
 }
 
 // --- the review
