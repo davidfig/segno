@@ -8,7 +8,7 @@ and a practice partner that listens. It turns PDFs into real music (MusicXML) an
 At this stage nobody but David uses the live app (segno.band), and David often checks it from another computer where
 local dev servers can't be seen. So **ship every change as soon as it works**, without asking: commit everything
 outstanding in the checkout (all files, including other sessions' work — this repo commits it all together), push to
-`main`, and deploy with `pnpm deploy` (wrangler builds, typechecks and uploads). Then say it's live. Don't hold changes
+`main`, and deploy with `pnpm run deploy` (plain `pnpm deploy` is pnpm's own workspace command) (wrangler builds, typechecks and uploads). Then say it's live. Don't hold changes
 back for review; if something breaks, fix it forward in the next ship. (This overrides the usual "only commit your own
 files" and "ask before committing" rules, for this repo only.)
 
