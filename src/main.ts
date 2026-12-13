@@ -10,6 +10,8 @@ import { Camera } from './view/camera'
 import { captureProblem, type Source } from './practice/capture'
 import { Listener } from './practice/listener'
 import { tunerView } from './tuner/tuner-view'
+import { sharedAudio } from './metronome/metronome'
+import { metronomeView } from './metronome/metronome-view'
 import type { FindingKind, Review } from './practice/review'
 import type { ScoreEvent } from './practice/score'
 import type { PracticeSession } from './practice/session'
@@ -316,6 +318,10 @@ let review: Review | null = null
 let followPage = -1
 let turnedAheadFrom = -1
 let lastStatus = ''
+/** Listen started the metronome (to count in), so Stop stops it too. */
+let metronomeForListen = false
+/** The metronome is counting in: the status line shows the count, not the follower. */
+let countingIn = false
 
 const TURN_AHEAD_SECONDS = 2.5
 
@@ -330,13 +336,21 @@ async function startListening(source: Source) {
   listenButton.classList.add('on')
   status.textContent = 'Starting…'
   try {
-    practice = await listener.start(timeline, source)
+    // on the metronome's audio clock, so each click can be told apart from the playing
+    practice = await listener.start(timeline, source, sharedAudio())
   } catch (err) {
     if (err instanceof DOMException && err.name === 'AbortError') return // stopped, or started again, meanwhile
     stopListening(false)
     status.textContent = captureProblem(err)
     return
   }
+  const metronome = metronomeUi.metronome
+  if (source === 'microphone' && !metronome.running && metronomeUi.listenMode !== 'off') {
+    metronomeForListen = true
+    await metronomeUi.start(1, metronomeUi.listenMode === 'count')
+  }
+  // the tempo the player is keeping to, until the follower has heard enough to say
+  if (metronome.running) practice.follower.secondsPerQuarter = metronome.beatSeconds / metronome.meter.beatQuarters
   practice.follower.hint = () => {
     const after = camera.page + camera.spread
     return { first: firstOnPage[camera.page] ?? 0, last: (firstOnPage[after] ?? timeline.length) - 1 }
@@ -368,7 +382,7 @@ function turnAhead() {
 }
 
 function showFollowStatus() {
-  if (!practice) return
+  if (!practice || countingIn) return
   const f = practice.follower
   let text = 'Listening, start anywhere'
   if (f.locked && f.position >= 0) {
@@ -382,6 +396,9 @@ function showFollowStatus() {
 
 function stopListening(showReview = true) {
   const session = listener.stop()
+  if (metronomeForListen) metronomeUi.stop()
+  metronomeForListen = false
+  countingIn = false
   practice = null
   lastStatus = ''
   listenButton.textContent = 'Listen'
@@ -406,9 +423,23 @@ listenButton.addEventListener('click', () => {
 
 const tuner = tunerView(() => {
   if (listenButton.classList.contains('on')) stopListening()
+  metronomeUi.close()
   settingsPanel.hidden = true
   libraryPanel.hidden = true
 })
+
+// --- the metronome: on its own, or with Listen, which hears its clicks and looks past them
+
+const metronomeUi = metronomeView(() => tuner.close())
+metronomeUi.metronome.onSchedule = (beat) => listener.click(beat.time)
+metronomeUi.onBeat = (beat) => {
+  if (!beat.countIn || !practice) return
+  countingIn = true
+  const beats = metronomeUi.metronome.meter.beats
+  status.textContent = lastStatus = `Counting in · ${beat.inBar + 1} of ${beats}`
+  // the status goes back to the follower when the bar's last beat is over
+  if (beat.inBar === beats - 1) setTimeout(() => (countingIn = false), metronomeUi.metronome.beatSeconds * 1000)
+}
 
 // --- the review
 
@@ -768,6 +799,7 @@ async function show(xml: string) {
     // other music: what's known about the notes on the stand no longer holds (the same music laid out again keeps it)
     timeline = []
     listenButton.disabled = true
+    metronomeUi.setPiece(piece?.id ?? null, xml)
   }
   source = xml
   doubts = doubtfulBars(original, piece?.part ?? null)
@@ -814,7 +846,7 @@ async function show(xml: string) {
   updateOverlay()
   listenButton.disabled = !timeline.length
   status.textContent = idleStatus()
-  if (import.meta.env.DEV) Object.assign(window, { segno: { camera, scene, renderer, timeline, demo, listener, tuner } })
+  if (import.meta.env.DEV) Object.assign(window, { segno: { camera, scene, renderer, timeline, demo, listener, tuner, metronome: metronomeUi } })
   console.info(`first pages in ${Math.round(firstShown - started)} ms, all in ${Math.round(performance.now() - started)} ms`)
 }
 

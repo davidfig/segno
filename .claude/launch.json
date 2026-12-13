@@ -8,6 +8,19 @@
         "dev"
       ],
       "port": 5240
+    },
+    {
+      "name": "dev-spare",
+      "runtimeExecutable": "pnpm",
+      "runtimeArgs": [
+        "exec",
+        "vite",
+        "--port",
+        "5242",
+        "--strictPort",
+        "--bypass-lock"
+      ],
+      "port": 5242
     }
   ]
 }

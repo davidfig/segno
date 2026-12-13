@@ -15,6 +15,7 @@ import { ROUGHNESS, synthTake, type Roughness } from '../src/practice/synth'
 import { PracticeSession } from '../src/practice/session'
 import { strongestTwo } from '../src/practice/chroma'
 import type { Frame } from '../src/practice/pitch-tracker'
+import { clickSamples } from '../src/metronome/metronome'
 import { writeWav } from './wav'
 
 const SAMPLE = new URL('../public/samples/koussevitzky-concerto-bass.musicxml', import.meta.url)
@@ -40,12 +41,30 @@ for (const name of roughNames) if (!ROUGHNESS.includes(name as keyof Roughness))
 const rough = Object.fromEntries(roughNames.map((name) => [name, true])) as Partial<Roughness>
 const take = synthTake(timeline, { sampleRate: RATE, fromBar, toBar, jumpAfter, jumpTo, seed, secondsPerQuarter, leaveOut, playWrong, rough })
 if (roughNames.length) console.log(`rough: ${roughNames.join(', ')}`)
+// CLICK=0.5 mixes in a metronome on every quarter at the take's tempo, its click half as loud as the playing at its
+// loudest (CLICK=1 as loud), and tells the session when each click sounds, as the app does
+const clickLevel = Number(process.env.CLICK)
+const clicks: number[] = []
+if (clickLevel > 0) {
+  let peak = 0
+  for (const v of take.samples) peak = Math.max(peak, Math.abs(v))
+  const first = take.notes[0]?.start ?? 0
+  const sounds = [clickSamples(RATE, true), clickSamples(RATE, false)]
+  for (let i = 0, t = first - Math.floor(first / secondsPerQuarter) * secondsPerQuarter; t < take.samples.length / RATE; i++, t += secondsPerQuarter) {
+    clicks.push(t)
+    const sound = sounds[i % 4 === 0 ? 0 : 1]
+    const at = Math.round(t * RATE)
+    for (let j = 0; j < sound.length && at + j < take.samples.length; j++) take.samples[at + j] += sound[j] * 2 * peak * clickLevel
+  }
+  console.log(`clicks: ${clicks.length}, level ${clickLevel}`)
+}
 // WRITE=take.wav saves the take, to listen to, or to run through practice:listen
 if (process.env.WRITE) writeWav(process.env.WRITE, take.samples, RATE)
 console.log(`take: ${take.notes.length} notes, ${(take.samples.length / RATE).toFixed(1)} s`)
 for (const m of take.mistakes) console.log(`  put in: ${m.kind} at bar ${timeline[m.event].bar} (event ${m.event}), ${m.detail}`)
 
 const session = new PracticeSession(timeline, RATE)
+if (!process.env.CLICKBLIND) for (const t of clicks) session.click(t)
 // as in the app, where the pages on the stand settle places that fit equally well (repeats, the recapitulation)
 // (STAND=1-117 puts those bars on the stand instead of the ten either side of the take)
 const shown = take.order.map((i) => timeline[i].bar)

@@ -142,5 +142,45 @@
     "follow": 1,
     "missed": 0,
     "extra": 0
+  },
+  "opening, metronome": {
+    "heard": 104,
+    "played": 104,
+    "onset": 104,
+    "follow": 1,
+    "missed": 0,
+    "extra": 0
+  },
+  "opening, loud metronome": {
+    "heard": 104,
+    "played": 104,
+    "onset": 104,
+    "follow": 1,
+    "missed": 0,
+    "extra": 0
+  },
+  "opening, metronome, rough, seed 3": {
+    "heard": 104,
+    "played": 104,
+    "onset": 102,
+    "follow": 1,
+    "missed": 0,
+    "extra": 0
+  },
+  "bars 300–340, fast, loud metronome": {
+    "heard": 157,
+    "played": 158,
+    "onset": 157,
+    "follow": 0.9933333333333333,
+    "missed": 0,
+    "extra": 1
+  },
+  "double stops 124–145, metronome": {
+    "heard": 234,
+    "played": 238,
+    "onset": 232,
+    "follow": 1,
+    "missed": 0,
+    "extra": 6
   }
 }

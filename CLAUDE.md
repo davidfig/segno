@@ -15,12 +15,13 @@ files" and "ask before committing" rules, for this repo only.)
 Commands: `pnpm dev` (port 5240) · `pnpm typecheck` · `pnpm build` · `pnpm practice:suite` · `pnpm practice:check` ·
 `pnpm practice:listen` · `pnpm tuner:check` · `pnpm pdf:check`. Run `typecheck` before finishing any change, and `practice:suite` after any change under
 `src/practice/`: it must pass, and when a change makes things better, `practice:suite --update` keeps the gains.
-- `practice:suite [filter] [--update]` — practice:check on 18 cases (passages clean and rough, two tempos, skips
-  (some next to the same note again) and wrong double stops), in parallel, against `tools/practice-baseline.json`.
+- `practice:suite [filter] [--update]` — practice:check on 23 cases (passages clean and rough, two tempos, skips
+  (some next to the same note again), wrong double stops, and a metronome clicking), in parallel, against `tools/practice-baseline.json`.
 - `practice:check [fromBar toBar jumpAfter jumpTo [seed [secondsPerQuarter]]]` — a synthetic take with planted
   mistakes, held against what was put in. `ROUGH=all` (or `ROUGH=echo,detune,…`) makes it sound more like real playing
   (see `Roughness` in `synth.ts`); `LEAVE=567,601` also leaves out those events, `WRONG=571,590` plays them wrong;
-  `WRITE=take.wav` saves the audio. To see why: `MISSES=1` (notes not heard near their onsets, with their frames),
+  `WRITE=take.wav` saves the audio; `CLICK=0.5` mixes in the metronome's click on every quarter, half as loud as the
+  playing (`CLICK=1` as loud; `CLICKBLIND=1` doesn't tell the session about it). To see why: `MISSES=1` (notes not heard near their onsets, with their frames),
   `EXTRAS=1` (heard notes nothing was played for), `HEARD=1.2-1.9` (notes and frames in that stretch, seconds),
   `TRACE=26-28` (each event in those bars, when it was played and what the review paired with it), `WRONGMOVES=1`
   (each place the follower got wrong), `FLUXSTATS=1`. Zsh doesn't split `$args` in a loop: use `${=args}`.
@@ -125,6 +126,12 @@ Scan → user's own ai → MusicXML ──────────────�
     notes share, which is what YIN hears.
   - `synth.ts` — a synthetic bass take with planted mistakes, for `tools/practice-check.ts` (Node, via
     `tools/ts-hook.mjs`) and the dev-only Demo take button.
+- `src/metronome/` — the metronome (Metronome button): a click on every beat, the bar's first brighter, tempo by −/+,
+  slider or tap, each piece keeping its own tempo (else its marked one), beats from the time signature (`readMeter`;
+  6/8 in dotted beats). Listen can count in a bar first, and clicks on with it if asked. The click is band-passed
+  noise, so it has no pitch; the metronome and the listener share one AudioContext (`sharedAudio`), and the listener
+  tells the segmenter when each click reaches the mic (`Segmenter.click`), which then takes no onset, re-attack,
+  chroma-only note, wild pitch reading, silence or unclear sound from it. In dev, `segno.metronome`.
 - `src/tuner/` — the tuner (Tuner button): the note being played, named as the chosen instrument reads it, and how many
   cents flat or sharp. `tuner.ts` (DOM-free) steadies the practice partner's pitch tracker, and reads notes above
   ~600 Hz again at the full input rate; `instruments.ts` has each instrument's transposition (written minus sounding

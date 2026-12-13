@@ -13,15 +13,32 @@ export class Capture {
   private context: AudioContext | null = null
   private stream: MediaStream | null = null
   private node: AudioWorkletNode | null = null
+  private input: AudioNode | null = null
+  /** Whether the context is this capture's own, to close when it stops (not one shared with the metronome). */
+  private ownContext = true
+  /** When the first captured sample was heard, on the context's clock (seconds), once known. */
+  startTime: number | null = null
+
+  /** The audio context while capturing. */
+  get audioContext(): AudioContext | null {
+    return this.context
+  }
 
   /**
    * Start, at about `targetRate` samples a second (the device's own rate if not given). `receiver` is given the rate
    * it came to, and returns what to call with each block. Rejects with an AbortError if stopped while starting, such
-   * as while the browser asks for the microphone.
+   * as while the browser asks for the microphone. A `shared` context is used and left open on stop: the metronome's,
+   * so the clicks and the captured sound are on one clock.
    */
-  async start(source: Source, receiver: (sampleRate: number) => (samples: Float32Array) => void, targetRate = Infinity) {
+  async start(
+    source: Source,
+    receiver: (sampleRate: number) => (samples: Float32Array) => void,
+    targetRate = Infinity,
+    shared?: AudioContext,
+  ) {
     this.stop()
-    const context = new AudioContext({ latencyHint: 'interactive' })
+    const context = shared ?? new AudioContext({ latencyHint: 'interactive' })
+    this.ownContext = !shared
     this.context = context
     const checkCurrent = () => {
       if (this.context !== context) throw new DOMException('Stopped while starting', 'AbortError')
@@ -52,16 +69,21 @@ export class Capture {
         channelCountMode: 'explicit',
         processorOptions: { factor },
       })
-      node.port.onmessage = (e: MessageEvent<Float32Array>) => this.context === context && receive(e.data)
+      node.port.onmessage = (e: MessageEvent<Float32Array | { start: number }>) => {
+        if (this.context !== context) return
+        if (e.data instanceof Float32Array) receive(e.data)
+        else this.startTime = e.data.start
+      }
       // a worklet runs only while it is part of a graph that reaches the output; this keeps it there, silently
       const mute = context.createGain()
       mute.gain.value = 0
       node.connect(mute).connect(context.destination)
       input.connect(node)
+      this.input = input
       this.node = node
     } catch (err) {
       if (this.context !== context) {
-        context.close().catch(() => {})
+        if (!shared) context.close().catch(() => {})
         throw new DOMException('Stopped while starting', 'AbortError')
       }
       this.stop()
@@ -73,10 +95,15 @@ export class Capture {
     this.node?.port.close()
     this.node?.disconnect()
     this.node = null
+    // on a shared context nothing closes the source: a demo take would play on
+    if (this.input instanceof AudioScheduledSourceNode) this.input.stop()
+    this.input?.disconnect()
+    this.input = null
     for (const track of this.stream?.getTracks() ?? []) track.stop()
     this.stream = null
-    this.context?.close().catch(() => {})
+    if (this.ownContext) this.context?.close().catch(() => {})
     this.context = null
+    this.startTime = null
   }
 }
 

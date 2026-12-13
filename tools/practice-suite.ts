@@ -1,5 +1,5 @@
 /**
- * The listening's regression suite: practice:check on a set of passages, clean and rough, at two tempos, with skips and wrong notes planted, all at once,
+ * The listening's regression suite: practice:check on a set of passages, clean and rough, at two tempos, with skips and wrong notes planted, and with a metronome clicking, all at once,
  * held against the numbers last accepted (tools/practice-baseline.json).
  *
  *   pnpm practice:suite              run it; fails when any case got worse
@@ -50,6 +50,12 @@ const CASES: Case[] = [
   { name: 'bars 18–46, skips among repeated notes, rough', args: '18 46 0 0 7 0.55', env: { ROUGH: 'all', LEAVE: '43,63,77,97' } },
   { name: 'opening, fast, rough', args: `18 40 30 26 11 ${FAST}`, env: { ROUGH: 'all' } },
   { name: 'bars 300–340, fast, rough, seed 3', args: `300 340 0 0 3 ${FAST}`, env: { ROUGH: 'all' } },
+  // with the metronome on: its clicks reach the microphone, half as loud as the playing, or as loud
+  { name: 'opening, metronome', args: '18 40 30 26 7 0.55', env: { CLICK: '0.5' } },
+  { name: 'opening, loud metronome', args: '18 40 30 26 7 0.55', env: { CLICK: '1' } },
+  { name: 'opening, metronome, rough, seed 3', args: '18 40 30 26 3 0.55', env: { ROUGH: 'all', CLICK: '0.5' } },
+  { name: 'bars 300–340, fast, loud metronome', args: `300 340 0 0 3 ${FAST}`, env: { CLICK: '1' } },
+  { name: 'double stops 124–145, metronome', args: '124 145 0 0 7 0.55', env: { CLICK: '0.5' } },
 ]
 
 const BASELINE = new URL('./practice-baseline.json', import.meta.url)

@@ -10,6 +10,10 @@
  * taken as the pitch class a tracker hears for them together (the fundamental a double stop's notes share, as YIN hears
  * it when they are in tune; for a single note, the note itself). That is how two notes a little out of tune with each
  * other are heard at all. Such a frame has a note name but no exact pitch, so it doesn't count toward intonation.
+ *
+ * The metronome's clicks reach the microphone too. A click has no pitch, but it is a burst of new energy like an
+ * attack and a jump in level, so around each click (`click`) the segmenter takes no onset from the flux, no re-attack
+ * from the level, no note named only by its chromagram, and no unclear sound.
  */
 import { strongestTwo, type Chroma } from './chroma'
 import { pairPitchClass } from './follower'
@@ -70,6 +74,14 @@ const UNCLEAR_JOIN = 0.03 // seconds: sounding frames this close are one unclear
 const REATTACK_BACK = 0.6 // a re-attack comes back up to this share of the note's loudest level (a dying tail doesn't)
 const TAIL_SECONDS = 0.25 // after a note ends, its own pitch this soon after…
 const TAIL_LEVEL = 0.5 // …and under this share of its loudest level is its tail ringing on in the room, not a new note
+// seconds around a click that it can reach: a frame's window is ~85 ms wide and its time is the window's middle, and
+// the flux names the frame before a peak
+const CLICK_BEFORE = 0.06
+const CLICK_AFTER = 0.09
+// frames of level looked back over for a re-attack's dip: a few, or, when a click has just passed, enough to reach back
+// past it, since a note tongued again on the beat dips and rises under the click and is only judged once it has gone
+const DIP_FRAMES = 5
+const DIP_FRAMES_CLICKED = 10
 
 interface Voiced {
   time: number
@@ -99,6 +111,11 @@ export class Segmenter {
   private lastFlux: { time: number; flux: number; before: number } | null = null
   private lastOnset = -Infinity
   private lastMidi = 36
+  /** When the metronome's clicks reach the microphone, on the tracker's clock, in order. */
+  private clicks: number[] = []
+  private lastClicked = -Infinity
+  /** The last onset passed over for a click: a note that opens just after it most likely began under it. */
+  private clickOnset = -Infinity
   /** The note that ended last, to tell its tail ringing on from a new note. */
   private ended: { midi: number; end: number; peak: number } | null = null
   private current: {
@@ -113,17 +130,38 @@ export class Segmenter {
     onset: number | null
   } | null = null
 
+  /** A metronome click reaches the microphone at `time` (the tracker's clock): say so before its frames arrive. */
+  click(time: number) {
+    this.clicks.push(time)
+  }
+
+  /** Whether a click can be heard at `time`. */
+  private nearClick(time: number): boolean {
+    while (this.clicks.length && this.clicks[0] < time - 1) this.clicks.shift()
+    for (const c of this.clicks) {
+      if (c - CLICK_BEFORE > time) return false
+      if (time <= c + CLICK_AFTER) return true
+    }
+    return false
+  }
+
   push(frame: Frame): NoteEvent[] {
     const out: NoteEvent[] = []
-    const onset = this.onsetBefore(frame)
+    const clicked = this.nearClick(frame.time)
+    if (clicked) this.lastClicked = frame.time
+    let onset = this.onsetBefore(frame)
+    if (onset !== null && this.nearClick(onset)) {
+      this.clickOnset = onset
+      onset = null
+    }
     if (onset !== null) this.lastOnset = onset
     // the room's noise floor: drops at once, and creeps back up (~2% a frame) only on frames that are both unpitched and
     // quiet next to the playing (the loudest recent level, fading ~20% a second), so neither a long note nor the
     // unpitched moments between fast notes lift the gate over the music
-    this.loud = Math.max(frame.rms, this.loud * 0.995)
+    if (!clicked) this.loud = Math.max(frame.rms, this.loud * 0.995)
     if (this.floor === Infinity) this.floor = frame.rms
     else if (frame.rms < this.floor) this.floor = frame.rms
-    else if ((frame.frequency === null || frame.confidence < 0.5) && frame.rms < this.loud * QUIET) {
+    else if (!clicked && (frame.frequency === null || frame.confidence < 0.5) && frame.rms < this.loud * QUIET) {
       this.floor = Math.min(frame.rms, this.floor * 1.02)
     }
     const gate = Math.max(MIN_RMS, this.floor * GATE_OVER_FLOOR)
@@ -131,7 +169,7 @@ export class Segmenter {
       frame.frequency !== null && frame.confidence >= MIN_CONFIDENCE && frame.rms >= gate
         ? { time: frame.time, midi: midiOf(frame.frequency), rms: frame.rms, level: frame.level, chroma: frame.chroma }
         : null
-    if (!voiced && frame.rms >= gate) {
+    if (!voiced && frame.rms >= gate && !(clicked && !this.current)) {
       const { pcs, share } = strongestTwo(frame.chroma)
       if (share >= CHROMA_SHARE) {
         // the pitch class in the octave nearest the last pitch heard, so it reads as the same note as YIN's frames
@@ -143,7 +181,7 @@ export class Segmenter {
     if (voiced) this.lastMidi = Math.round(voiced.midi)
 
     const cur = this.current
-    if (!cur && frame.rms >= gate) {
+    if (!cur && frame.rms >= gate && !clicked) {
       const last = this.unclear[this.unclear.length - 1]
       if (last && frame.time - last.end < UNCLEAR_JOIN) last.end = frame.time
       else this.unclear.push({ start: frame.time, end: frame.time })
@@ -151,9 +189,13 @@ export class Segmenter {
     if (cur) {
       // every frame's level, pitched or not: at a quick bow change the dip may have no pitch in it
       cur.recent.push({ time: frame.time, level: frame.level })
-      if (cur.recent.length > 5) cur.recent.shift()
+      if (cur.recent.length > DIP_FRAMES_CLICKED) cur.recent.shift()
+      // under a loud click YIN can read a wild pitch with confidence: not the note changing. A real change on the beat
+      // shows in the frames just after the click, and takes its time from the onset under it
+      if (clicked && voiced && apart(voiced, this.reference(cur.frames)) > SPLIT_SEMITONES) voiced = null
       if (!voiced) {
-        cur.silent++
+        // a loud click can hide the note from YIN for a frame or three; that isn't the note stopping
+        if (!clicked) cur.silent++
         if (cur.silent >= SILENT_FRAMES) this.finish(frame.time - (SILENT_FRAMES - 1) * this.hopOf(cur), out)
         return out
       }
@@ -179,10 +221,12 @@ export class Segmenter {
       }
       // a re-attack: a valley, the level fallen well under where the note had been and come back up (a note's own
       // attack only rises, so it is never one)
-      const dip = cur.recent.reduce((a, b) => (b.level < a.level ? b : a))
+      const looked = frame.time - this.lastClicked < 0.2 ? cur.recent : cur.recent.slice(-DIP_FRAMES)
+      const dip = looked.reduce((a, b) => (b.level < a.level ? b : a))
       let peakBefore = 0
       for (const f of cur.frames) if (f.time < dip.time) peakBefore = Math.max(peakBefore, f.level)
       if (
+        !clicked &&
         dip.time !== voiced.time &&
         dip.level < peakBefore * REATTACK_DIP &&
         voiced.level > dip.level * REATTACK_RISE &&
@@ -208,10 +252,12 @@ export class Segmenter {
         if (cur.away.length >= (slip ? OCTAVE_FRAMES : CHANGE_FRAMES)) {
           const away = cur.away
           // the change came at the onset just before YIN heard it, if there was one since this note's attack
-          const onset = this.lastOnset
-          const at =
-            onset <= away[0].time && away[0].time - onset <= ONSET_LEAD && onset > (cur.attack ?? cur.note.start)
-              ? onset
+          const after = cur.attack ?? cur.note.start
+          const fits = (onset: number, lead: number) => onset <= away[0].time && away[0].time - onset <= lead && onset > after
+          const at = fits(this.lastOnset, ONSET_LEAD)
+            ? this.lastOnset
+            : fits(this.clickOnset, ONSET_LEAD + CLICK_AFTER)
+              ? this.clickOnset
               : away[0].time
           this.finish(at, out)
           this.pending = steady(away) ? away : [voiced]
@@ -281,16 +327,21 @@ export class Segmenter {
   }
 
   private open(frames: Voiced[], out: NoteEvent[]) {
+    const first = frames[0].time
+    const since = this.ended?.end ?? -Infinity
+    // at the onset just before its first frame, if there was one since the last note ended: YIN hears a note some
+    // 40 ms after its attack, the flux at once. Failing that, at an onset passed over for a click just before: a note
+    // begun on the beat is under its click, which can hide it from YIN for a few frames more (and the note before may
+    // have been ended a frame after it, at the first frame YIN heard as different)
+    const start =
+      this.lastOnset <= first && first - this.lastOnset <= ONSET_LEAD && this.lastOnset >= since
+        ? this.lastOnset
+        : this.clickOnset <= first && first - this.clickOnset <= ONSET_LEAD + CLICK_AFTER && this.clickOnset >= since - ONSET_GAP
+          ? this.clickOnset
+          : first
     const note: PlayedNote = {
       id: this.nextId++,
-      // at the onset just before its first frame, if there was one since the last note ended: YIN hears a note some
-      // 40 ms after its attack, the flux at once
-      start:
-        this.lastOnset <= frames[0].time &&
-        frames[0].time - this.lastOnset <= ONSET_LEAD &&
-        this.lastOnset >= (this.ended?.end ?? -Infinity)
-          ? this.lastOnset
-          : frames[0].time,
+      start,
       end: frames[frames.length - 1].time,
       midi: this.reference(frames),
       level: Math.max(...frames.map((f) => f.rms)),

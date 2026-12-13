@@ -25,6 +25,11 @@ export class PracticeSession {
     this.follower = new Follower(timeline)
   }
 
+  /** A metronome click reaches the microphone at `time`, seconds on the tracker's clock: tell the segmenter first. */
+  click(time: number) {
+    this.segmenter.click(time)
+  }
+
   push(samples: Float32Array) {
     for (const frame of this.tracker.push(samples)) {
       this.now = frame.time

@@ -1075,3 +1075,222 @@ segno-select[hidden] {
 #public-search::-webkit-search-decoration {
   appearance: none;
 }
+
+/* --- the metronome: a panel over the foot of the stand, where the tuner opens (one at a time) */
+
+#metronome[hidden] {
+  display: none;
+}
+
+#metronome {
+  position: fixed;
+  left: 50%;
+  bottom: 56px;
+  transform: translateX(-50%);
+  box-sizing: border-box;
+  width: 340px;
+  max-width: calc(100vw - 24px);
+  max-height: calc(100vh - 116px);
+  overflow-y: auto;
+  padding: 10px 16px 16px;
+  border-radius: 10px;
+  background: rgba(250, 248, 244, 0.97);
+  box-shadow: 0 6px 24px rgba(40, 30, 15, 0.18);
+  color: #2a251f;
+  font-size: 13px;
+  text-align: center;
+  z-index: 2;
+}
+
+#metronome header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+#metronome h2 {
+  margin: 0;
+  font-size: 15px;
+}
+
+#metronome-close {
+  border: 0;
+  background: none;
+  font-size: 20px;
+  line-height: 1;
+  color: #6b6256;
+  cursor: pointer;
+}
+
+#metronome .metronome-tempo {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  margin: 8px 0 4px;
+}
+
+#metronome .metronome-tempo button {
+  width: 40px;
+  height: 40px;
+  border: 1px solid rgba(40, 36, 30, 0.2);
+  border-radius: 50%;
+  background: #fff;
+  color: inherit;
+  font: inherit;
+  font-size: 20px;
+  cursor: pointer;
+  touch-action: manipulation;
+  user-select: none;
+}
+
+#metronome .metronome-tempo button:hover {
+  border-color: rgba(40, 36, 30, 0.4);
+}
+
+#metronome-bpm {
+  min-width: 4.6em;
+  font-size: 34px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+#metronome-slider {
+  width: 100%;
+  margin: 6px 0 2px;
+  accent-color: #2f8f8a;
+}
+
+#metronome-marked {
+  border: 0;
+  background: none;
+  color: #2f8f8a;
+  font: inherit;
+  cursor: pointer;
+  text-decoration: underline;
+}
+
+#metronome-marked[hidden] {
+  display: none;
+}
+
+#metronome-lights {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+  margin: 12px 0;
+}
+
+#metronome-lights span {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: rgba(40, 36, 30, 0.12);
+  transition: background 0.08s;
+}
+
+#metronome-lights span.first {
+  width: 18px;
+  height: 18px;
+  margin-top: -2px;
+}
+
+#metronome-lights span.on {
+  background: #2f8f8a;
+}
+
+#metronome-lights span.first.on {
+  background: #b8452f;
+}
+
+#metronome .metronome-actions {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+}
+
+#metronome .metronome-actions button {
+  min-width: 90px;
+  padding: 7px 16px;
+  border: 0;
+  border-radius: 6px;
+  background: rgba(40, 36, 30, 0.82);
+  color: #f4efe6;
+  font: inherit;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+#metronome .metronome-actions button:hover {
+  background: rgba(40, 36, 30, 0.95);
+}
+
+#metronome-start.on {
+  background: #b8452f;
+}
+
+#metronome .metronome-choices {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 6px 10px;
+  align-items: center;
+  margin-top: 14px;
+  text-align: left;
+}
+
+#metronome .metronome-choices label {
+  display: contents;
+}
+
+#metronome .segno-select-button {
+  width: 100%;
+  padding: 4px 8px;
+  border: 1px solid rgba(40, 36, 30, 0.2);
+  background: #fff;
+  color: inherit;
+}
+
+#metronome .segno-select-button:hover {
+  border-color: rgba(40, 36, 30, 0.4);
+}
+
+/* the button's light: dim while running, a flash on each beat, red on the first of the bar */
+#metronome-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+#metronome-button .pulse {
+  display: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: rgba(244, 239, 230, 0.35);
+}
+
+#metronome-button.running .pulse {
+  display: inline-block;
+}
+
+#metronome-button.beat .pulse {
+  animation: metronome-flash 0.18s ease-out;
+}
+
+#metronome-button.beat.first .pulse {
+  animation-name: metronome-flash-first;
+}
+
+@keyframes metronome-flash {
+  from {
+    background: #7fd3cc;
+    transform: scale(1.4);
+  }
+}
+
+@keyframes metronome-flash-first {
+  from {
+    background: #ff8a70;
+    transform: scale(1.6);
+  }
+}
