@@ -7,6 +7,8 @@ export interface Instrument {
   id: string
   name: string
   semitones: number
+  /** Open strings, low to high, as sounding MIDI numbers: the notes a string player tunes to. */
+  strings?: number[]
 }
 
 const concert = (id: string, name: string, semitones = 0): Instrument => ({ id, name, semitones })
@@ -46,11 +48,13 @@ export const INSTRUMENTS: Instrument[] = [
   concert('bassoon', 'Bassoon'),
   concert('contrabassoon', 'Contrabassoon', 12),
   // strings, voice
-  concert('violin', 'Violin'),
-  concert('viola', 'Viola'),
-  concert('cello', 'Cello'),
-  concert('double-bass', 'Double bass', 12),
-  concert('guitar', 'Guitar', 12),
+  { ...concert('violin', 'Violin'), strings: [55, 62, 69, 76] },
+  { ...concert('viola', 'Viola'), strings: [48, 55, 62, 69] },
+  { ...concert('cello', 'Cello'), strings: [36, 43, 50, 57] },
+  { ...concert('double-bass', 'Double bass', 12), strings: [28, 33, 38, 43] },
+  // tuned a tone up and read as if it weren't: the open F♯ string is read as an E
+  { id: 'double-bass-solo', name: 'Double bass (solo tuning)', semitones: 10, strings: [30, 35, 40, 45] },
+  { ...concert('guitar', 'Guitar', 12), strings: [40, 45, 50, 55, 59, 64] },
   concert('voice', 'Voice'),
 ]
 

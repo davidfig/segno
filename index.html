@@ -69,15 +69,32 @@
       </header>
       <div class="tuner-choices">
         <segno-select id="tuner-instrument" aria-label="Instrument"></segno-select>
-        <segno-select id="tuner-a4" aria-label="Tuning pitch"></segno-select>
+        <div class="tuner-stepper" role="group" aria-label="Tuning pitch">
+          <button id="tuner-a4-down" type="button" aria-label="Lower the tuning pitch by 1 Hz">−</button>
+          <output id="tuner-a4" aria-live="polite">A = 440</output>
+          <button id="tuner-a4-up" type="button" aria-label="Raise the tuning pitch by 1 Hz">+</button>
+        </div>
       </div>
       <div id="tuner-note">–</div>
       <div id="tuner-other"></div>
       <div id="tuner-meter" role="meter" aria-label="Cents from true" aria-valuemin="-50" aria-valuemax="50" aria-valuenow="0">
         <div id="tuner-needle"></div>
       </div>
-      <div class="tuner-scale" aria-hidden="true"><span>♭ flat</span><span>sharp ♯</span></div>
+      <div class="tuner-scale" aria-hidden="true">
+        <span style="left: 0%">−50</span><span style="left: 25%">−25</span><span style="left: 50%">0</span><span style="left: 75%">+25</span><span style="left: 100%">+50</span>
+      </div>
       <p id="tuner-says"></p>
+      <canvas id="tuner-trace" aria-hidden="true" title="The last few seconds: how the pitch moved"></canvas>
+      <div id="tuner-strings" role="group" aria-label="Open strings" hidden></div>
+      <div class="tuner-tone" role="group" aria-label="Reference tone">
+        <span>Tone</span>
+        <div class="tuner-stepper">
+          <button id="tuner-tone-down" type="button" aria-label="A semitone lower">−</button>
+          <output id="tuner-tone-note">A4</output>
+          <button id="tuner-tone-up" type="button" aria-label="A semitone higher">+</button>
+        </div>
+        <button id="tuner-tone-play" type="button" aria-pressed="false">Play</button>
+      </div>
     </aside>
     <button id="settings-button" type="button" aria-haspopup="dialog" aria-controls="settings" aria-expanded="false" title="Open the settings"><span class="icon" aria-hidden="true">⚙</span>Settings</button>
     <aside id="settings" hidden aria-label="Settings">

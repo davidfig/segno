@@ -23,6 +23,8 @@ export interface YinOptions {
   minFreq?: number
   maxFreq?: number
   nearBest?: number
+  /** With no dip under the threshold, the deepest dip above which nothing is found (0–1). */
+  giveUp?: number
 }
 
 /** Scratch arrays, reused between calls of the same size. */
@@ -30,7 +32,7 @@ let diff = new Float64Array(0)
 let cmnd = new Float64Array(0)
 
 export function yin(buffer: Float32Array, sampleRate: number, options: YinOptions = {}): PitchEstimate {
-  const { threshold = 0.1, minFreq = 28, maxFreq = 2000, nearBest = 0.03 } = options
+  const { threshold = 0.1, minFreq = 28, maxFreq = 2000, nearBest = 0.03, giveUp = 0.3 } = options
   const n = buffer.length
   const w = Math.floor(n / 2) // integration window
   const maxLag = Math.min(Math.floor(sampleRate / minFreq), w)
@@ -71,7 +73,7 @@ export function yin(buffer: Float32Array, sampleRate: number, options: YinOption
   if (tau === -1) {
     let best = minLag
     for (let lag = minLag; lag <= maxLag; lag++) if (cmnd[lag] < cmnd[best]) best = lag
-    if (cmnd[best] > 0.3) return { frequency: null, confidence: Math.max(0, 1 - cmnd[best]) }
+    if (cmnd[best] > giveUp) return { frequency: null, confidence: Math.max(0, 1 - cmnd[best]) }
     tau = best
     // the first dip nearly as deep as the deepest, not the deepest (see the header)
     if (nearBest > 0) {

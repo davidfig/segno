@@ -322,8 +322,7 @@ body {
 }
 
 #tuner header,
-#tuner .tuner-choices,
-#tuner .tuner-scale {
+#tuner .tuner-choices {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -348,8 +347,40 @@ body {
   margin: 8px 0 10px;
 }
 
-#tuner-a4 {
+#tuner-instrument {
+  min-width: 0;
+}
+
+/* − value + : the tuning pitch and the tone's note */
+#tuner .tuner-stepper {
+  display: flex;
   flex: none;
+  align-items: center;
+  border: 1px solid rgba(40, 36, 30, 0.2);
+  border-radius: 6px;
+  background: #fff;
+}
+
+#tuner .tuner-stepper button {
+  width: 28px;
+  height: 28px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 16px;
+  cursor: pointer;
+  touch-action: manipulation;
+  user-select: none;
+}
+
+#tuner .tuner-stepper button:hover {
+  background: rgba(40, 36, 30, 0.06);
+}
+
+#tuner .tuner-stepper output {
+  min-width: 4.2em;
+  font-variant-numeric: tabular-nums;
 }
 
 #tuner-note {
@@ -393,7 +424,6 @@ body {
   border-radius: 3px;
   background: #2a251f;
   opacity: 0;
-  transition: left 80ms linear;
 }
 
 #tuner.heard #tuner-needle {
@@ -409,7 +439,17 @@ body {
 }
 
 #tuner .tuner-scale {
+  position: relative;
+  height: 1.2em;
+  margin: 0 8px;
   color: #6b6256;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+#tuner .tuner-scale span {
+  position: absolute;
+  transform: translateX(-50%);
 }
 
 #tuner-says {
@@ -421,6 +461,104 @@ body {
 
 #tuner.in-tune #tuner-says {
   color: #20736f;
+}
+
+/* the last few seconds: cents against time, true across the middle */
+#tuner-trace {
+  display: block;
+  width: 100%;
+  height: 64px;
+  margin: 8px 0 0;
+  border-radius: 6px;
+  background: rgba(40, 36, 30, 0.04);
+}
+
+/* open strings: the nearest is marked, with its cents */
+#tuner-strings {
+  display: flex;
+  gap: 6px;
+  margin: 10px 0 0;
+}
+
+#tuner-strings[hidden] {
+  display: none;
+}
+
+#tuner-strings button {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  padding: 3px 0 2px;
+  border: 1px solid rgba(40, 36, 30, 0.2);
+  border-radius: 6px;
+  background: #fff;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+#tuner-strings .name {
+  font-size: 16px;
+  font-weight: 600;
+}
+
+#tuner-strings .cents {
+  min-height: 1.3em;
+  color: #6b6256;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+#tuner-strings button.near {
+  border-color: #2a251f;
+}
+
+#tuner-strings button.in-tune {
+  border-color: #2f8f8a;
+  background: rgba(47, 143, 138, 0.12);
+}
+
+#tuner-strings button.in-tune .cents {
+  color: #20736f;
+}
+
+#tuner-strings button.faded {
+  opacity: 0.55;
+}
+
+#tuner-strings button.playing {
+  box-shadow: inset 0 -3px 0 #2f8f8a;
+}
+
+/* the reference tone */
+#tuner .tuner-tone {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 10px 0 0;
+  color: #6b6256;
+}
+
+#tuner .tuner-tone > span {
+  margin-right: auto;
+}
+
+#tuner-tone-play {
+  min-width: 4.5em;
+  height: 30px;
+  border: 1px solid rgba(40, 36, 30, 0.25);
+  border-radius: 6px;
+  background: #fff;
+  color: #2a251f;
+  font: inherit;
+  cursor: pointer;
+}
+
+#tuner-tone-play[aria-pressed='true'] {
+  border-color: #2f8f8a;
+  background: #2f8f8a;
+  color: #fff;
 }
 
 /* --- the piece: library button and part picker, top left */

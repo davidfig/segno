@@ -29,6 +29,10 @@ export interface TrackerOptions {
   hop?: number
   minFreq?: number
   maxFreq?: number
+  /** See YinOptions.giveUp. */
+  giveUp?: number
+  /** Whether frames carry chroma and flux (the tuner doesn't use them). Default true. */
+  chroma?: boolean
 }
 
 export class PitchTracker {
@@ -39,7 +43,8 @@ export class PitchTracker {
   private maxFreq: number
   private ring: Float32Array
   private frame: Float32Array
-  private chroma: ChromaAnalyser
+  private giveUp: number | undefined
+  private chroma: ChromaAnalyser | null
   /** Samples received so far. */
   private received = 0
   /** Samples received when the next frame is due. */
@@ -53,7 +58,8 @@ export class PitchTracker {
     this.maxFreq = options.maxFreq ?? 2000
     this.ring = new Float32Array(this.window)
     this.frame = new Float32Array(this.window)
-    this.chroma = new ChromaAnalyser(this.window)
+    this.giveUp = options.giveUp
+    this.chroma = options.chroma === false ? null : new ChromaAnalyser(this.window)
     this.due = this.window
   }
 
@@ -86,7 +92,9 @@ export class PitchTracker {
     const level = Math.sqrt(near / this.hop)
     const time = (this.received - size / 2) / this.sampleRate
     if (rms < 1e-4) return { time, frequency: null, confidence: 0, rms, level, chroma: new Float32Array(12), flux: 0 }
-    const { frequency, confidence } = yin(this.frame, this.sampleRate, { minFreq: this.minFreq, maxFreq: this.maxFreq })
+    const { minFreq, maxFreq, giveUp } = this
+    const { frequency, confidence } = yin(this.frame, this.sampleRate, { minFreq, maxFreq, giveUp })
+    if (!this.chroma) return { time, frequency, confidence, rms, level, chroma: new Float32Array(12), flux: 0 }
     const chroma = this.chroma.analyse(this.frame, this.sampleRate)
     return { time, frequency, confidence, rms, level, chroma, flux: this.chroma.flux }
   }

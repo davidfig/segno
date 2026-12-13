@@ -3,6 +3,12 @@
  * in Node. Uses the practice partner's pitch tracker, steadied: each reading is the median of the last few frames,
  * and the note named doesn't change until the pitch is clearly nearer another one.
  *
+ * A note is hard to start and easy to keep. It starts on a few clear frames in a row; once sounding, it carries on
+ * through frames that are weaker (a soft or breathy tone, a bow change, a note held away from the microphone) as long
+ * as they stay near its pitch, and it ends only after a fifth of a second without one. Each frame is held against the
+ * one before rather than against the note's median, so a slide or a turn of a peg is followed as it goes rather than
+ * read as a string of new notes.
+ *
  * The tracker runs at ~24 kHz, where a high note's period is too few samples to measure to a cent (or to find at all
  * in a bright tone), so high notes are read again from the input as it came, usually 48 kHz. Looking only for short
  * periods makes that second reading cheap.
@@ -23,13 +29,16 @@ const MAX_HZ = 4500 // a piccolo's top C is 4186 Hz
 const TRACKER_RATE = 24000
 const HIGH_HZ = 600 // notes above this are read at the full rate
 const HIGH_WINDOW = 2048
-const QUIET = 0.002 // RMS below which nothing is being played into the microphone
-const SURE = 0.8
+// how clear and how loud a frame must be to start a note, and to keep one going (RMS; full scale is 1)
+const START_SURE = 0.8
+const START_LEVEL = 0.0005
+const KEEP_SURE = 0.5
+const KEEP_LEVEL = 0.0002
 const FRAMES = 7 // ~150 ms of frames behind each reading
-const STEADY = 4 // frames needed before a reading
-const JUMP = 0.7 // semitones from the steady pitch that make a frame part of a new note
+const STEADY = 3 // frames in a row that start a note
+const GLIDE = 0.5 // semitones between one frame and the next that still count as the same note
 const STAY = 0.6 // semitones from the named note before another is named
-const GAP = 4 // unvoiced frames in a row that end the note
+const HOLD = 10 // frames (~210 ms) without the note that end it
 
 export class Tuner {
   /** A new reading, or null when the note stops. */
@@ -44,17 +53,24 @@ export class Tuner {
   private summed = 0
   /** The last input samples, as they came. */
   private latest = new Float32Array(HIGH_WINDOW)
-  /** The current note's recent pitches, as fractional MIDI numbers at A = 440. */
+  /** The current note's recent pitches, as fractional MIDI numbers at A = 440; empty when nothing sounds. */
   private recent: number[] = []
-  /** Pitches away from the current note: the start of the next one, or a slip to drop. */
+  /** The current note's last pitch, which the next frame must be near to carry it on. */
+  private last = 0
+  /** Clear frames away from the current note: the start of the next one, or a slip to drop. */
   private next: number[] = []
-  private unvoiced = 0
+  private missed = 0
   private midi: number | null = null
 
   constructor(sampleRate: number, a4 = 440) {
     this.sampleRate = sampleRate
     this.factor = Math.max(1, Math.round(sampleRate / TRACKER_RATE))
-    this.tracker = new PitchTracker(sampleRate / this.factor, { minFreq: MIN_HZ, maxFreq: MAX_HZ })
+    this.tracker = new PitchTracker(sampleRate / this.factor, {
+      minFreq: MIN_HZ,
+      maxFreq: MAX_HZ,
+      giveUp: 1 - KEEP_SURE,
+      chroma: false,
+    })
     this.a4 = a4
   }
 
@@ -75,7 +91,7 @@ export class Tuner {
       this.summed = 0
     }
     for (const frame of this.tracker.push(Float32Array.from(low))) {
-      if (frame.rms >= QUIET) {
+      if (frame.rms >= KEEP_LEVEL) {
         const high = yin(this.latest, this.sampleRate, { minFreq: HIGH_HZ, maxFreq: MAX_HZ, nearBest: 0 })
         // only a clear period counts (a low note has none this short), and not one cut off at the end of the range
         if (high.frequency !== null && high.frequency > HIGH_HZ * 1.05 && high.confidence > 0.9) Object.assign(frame, high)
@@ -85,37 +101,42 @@ export class Tuner {
   }
 
   private frame({ frequency, confidence, rms }: Frame) {
-    if (frequency === null || confidence < SURE || rms < QUIET) {
-      if (++this.unvoiced === GAP) {
-        const sounding = this.midi !== null
-        this.recent = []
-        this.next = []
-        this.midi = null
-        if (sounding) this.onReading(null)
-      }
-      return
-    }
-    this.unvoiced = 0
-    const pitch = 69 + 12 * Math.log2(frequency / 440)
-    if (this.recent.length && Math.abs(pitch - median(this.recent)) > JUMP) {
-      // one or two odd frames (an octave slip, the click of a valve) are dropped; a run that agrees is a new note
-      if (this.next.length && Math.abs(pitch - median(this.next)) > JUMP) this.next = []
+    const pitch = frequency === null ? null : 69 + 12 * Math.log2(frequency / 440)
+    const sounding = this.recent.length > 0
+    if (pitch !== null && sounding && Math.abs(pitch - this.last) <= GLIDE && confidence >= KEEP_SURE && rms >= KEEP_LEVEL) {
+      this.next = []
+      this.missed = 0
+      this.last = pitch
+      this.recent.push(pitch)
+      if (this.recent.length > FRAMES) this.recent.shift()
+    } else if (pitch !== null && confidence >= START_SURE && rms >= START_LEVEL) {
+      // a clear frame away from the note: the next note if a few in a row agree, else a slip (an octave, a valve's
+      // click) to drop
+      if (this.next.length && Math.abs(pitch - this.next[this.next.length - 1]) > GLIDE) this.next = []
       this.next.push(pitch)
-      if (this.next.length < STEADY) return
+      if (this.next.length < STEADY) return this.miss()
       this.recent = this.next
       this.next = []
+      this.missed = 0
+      this.last = pitch
       this.midi = null
     } else {
       this.next = []
-      this.recent.push(pitch)
-      if (this.recent.length > FRAMES) this.recent.shift()
+      return this.miss()
     }
-    if (this.recent.length < STEADY) return
 
     const heard = median(this.recent)
     const tuned = heard - 12 * Math.log2(this.a4 / 440)
     if (this.midi === null || Math.abs(tuned - this.midi) > STAY) this.midi = Math.round(tuned)
     this.onReading({ midi: this.midi, cents: (tuned - this.midi) * 100, hz: 440 * 2 ** ((heard - 69) / 12) })
+  }
+
+  /** A frame without the note. */
+  private miss() {
+    if (!this.recent.length || ++this.missed < HOLD) return
+    this.recent = []
+    this.midi = null
+    this.onReading(null)
   }
 }
 

@@ -60,6 +60,59 @@ check(hear([tone(440, TIMBRES.brass), new Float32Array(RATE / 2)]).at(-1) === nu
 const two = new Set(hear([tone(233.08, TIMBRES.brass), tone(349.23, TIMBRES.brass)]).map((r) => r?.midi))
 check(two.size === 2 && two.has(58) && two.has(65), `B♭3 then F4: heard ${[...two]}`)
 
+// what made the old tuner let go of a note still sounding: each must be followed without a break from its first
+// reading to its end, and named right throughout
+function voice(seconds: number, pitch: (t: number) => number, levels: number[], level: (t: number) => number, noise = 0.002) {
+  const out = new Float32Array(RATE * seconds)
+  const phase = levels.map(() => 0)
+  const scale = 0.2 / levels.reduce((a, b) => a + b, 0)
+  for (let i = 0; i < out.length; i++) {
+    const hz = 440 * 2 ** ((pitch(i / RATE) - 69) / 12)
+    let s = 0
+    for (let k = 0; k < levels.length; k++) {
+      if (hz * (k + 1) >= RATE / 2) continue
+      phase[k] += (2 * Math.PI * hz * (k + 1)) / RATE
+      s += levels[k] * Math.sin(phase[k] + k)
+    }
+    out[i] = scale * s * level(i / RATE) + noise * (Math.random() * 2 - 1)
+  }
+  return out
+}
+/** `pitch` is the fractional MIDI number sounding at a time; the note named must be the nearest, or within a semitone
+ * while it slides (the name changes only once the pitch is clearly nearer the next). */
+function follows(what: string, samples: Float32Array, pitch: (t: number) => number, sliding = false) {
+  const tuner = new Tuner(RATE)
+  let at = 0
+  let first = -1
+  let lastAt = 0
+  let gap = 0
+  let wrong = 0
+  tuner.onReading = (r) => {
+    const t = at / RATE
+    if (r === null) return void (lastAt = Infinity)
+    if (first < 0) first = t
+    else gap = Math.max(gap, t - lastAt)
+    lastAt = t
+    // a reading is the pitch of about 0.1 s ago (half the window, half the frames behind it)
+    if (sliding ? Math.abs(r.midi - pitch(Math.max(0, t - 0.1))) > 1 : r.midi !== Math.round(pitch(t))) wrong++
+  }
+  for (; at < samples.length; at += 512) tuner.push(samples.subarray(at, at + 512))
+  const end = samples.length / RATE
+  check(first >= 0 && first < 0.3 && gap < 0.1 && lastAt > end - 0.1 && !wrong, `${what}: first ${first.toFixed(2)}s, longest gap ${gap.toFixed(2)}s, last ${lastAt.toFixed(2)}s, ${wrong} named wrong`)
+}
+const bowed = [1, 0.7, 0.5, 0.45, 0.3, 0.25, 0.2, 0.15, 0.1]
+const breathy = [1, 0.3, 0.1]
+follows('a quiet note', voice(3, () => 60, TIMBRES.brass, () => 0.03, 0.0003), () => 60)
+follows('a note half a semitone off', voice(3, () => 57.49, bowed, () => 1), () => 57)
+follows('a breathy note', voice(3, () => 72.3, breathy, () => 1, 0.04), () => 72)
+follows('bow changes', voice(4, () => 45.3, bowed, (t) => (t % 0.8 < 0.06 ? 0.05 : 1)), () => 45)
+follows('a pizzicato dying away', voice(4, () => 45, bowed, (t) => Math.exp(-1.2 * t), 0.0005), () => 45)
+const tuneUp = (t: number) => 42.1 + 0.9 * Math.min(1, t / 3)
+follows('a string tuned up from 90 cents flat', voice(4, tuneUp, bowed, () => 1), tuneUp, true)
+const peg = (t: number) => 50 + 4 * t
+follows('a fast turn of a peg', voice(2, peg, bowed, () => 1), peg, true)
+follows('vibrato', voice(3, (t) => 64 + 0.3 * Math.sin(2 * Math.PI * 6 * t), bowed, () => 1), () => 64)
+
 // as the player reads it: a concert B♭3 is a B♭ trumpet's written C4
 const reads = (id: string, midi: number) => {
   const n = noteName(midi + instrumentById(id).semitones)
@@ -68,7 +121,7 @@ const reads = (id: string, midi: number) => {
 for (const [id, midi, want] of [
   ['concert', 58, 'B♭3'], ['trumpet-bb', 58, 'C4'], ['horn', 53, 'C4'], ['alto-sax', 51, 'C4'],
   ['baritone-sax', 39, 'C4'], ['bass-clarinet', 46, 'C4'], ['clarinet-a', 57, 'C4'], ['double-bass', 28, 'E2'],
-  ['piccolo-trumpet-bb', 70, 'C4'], ['trumpet-eb', 63, 'C4'],
+  ['piccolo-trumpet-bb', 70, 'C4'], ['trumpet-eb', 63, 'C4'], ['double-bass-solo', 30, 'E2'],
 ] as const) check(reads(id, midi) === want, `${id} ${midi}: reads ${reads(id, midi)}, wanted ${want}`)
 
 console.log(failures ? `${failures} failed` : `tuner: all right, worst ${worst.toFixed(2)}¢ off`)
