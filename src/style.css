@@ -1301,3 +1301,323 @@ segno-select[hidden] {
   color: #6b6256;
   font-variant-numeric: tabular-nums;
 }
+
+/* --- guided practice: the Practice panel (bottom right, above the controls) and the coach card (top middle) */
+
+#excerpt[hidden],
+#practice[hidden],
+#coach[hidden],
+.remote-how[hidden] {
+  display: none;
+}
+
+#practice {
+  position: fixed;
+  right: 12px;
+  bottom: 56px;
+  width: 340px;
+  max-width: calc(100vw - 24px);
+  max-height: calc(100vh - 120px);
+  overflow-y: auto;
+  padding-bottom: 10px;
+  border-radius: 10px;
+  background: rgba(250, 248, 244, 0.97);
+  box-shadow: 0 6px 24px rgba(40, 30, 15, 0.18);
+  color: #2a251f;
+  font-size: 13px;
+  z-index: 2;
+}
+
+#practice header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 12px 0 14px;
+}
+
+#practice h2 {
+  margin: 0;
+  font-size: 15px;
+}
+
+#practice .close {
+  border: 0;
+  background: none;
+  font-size: 20px;
+  line-height: 1;
+  color: #6b6256;
+  cursor: pointer;
+}
+
+#practice .where {
+  margin: 2px 14px 8px;
+  color: #5b5348;
+}
+
+#practice .strip {
+  display: flex;
+  gap: 4px;
+  margin: 0 14px 10px;
+}
+
+#practice .strip span {
+  flex: 1;
+  height: 10px;
+  border-radius: 3px;
+  background: rgba(40, 36, 30, 0.1);
+}
+
+#practice .strip span.played {
+  background: #2f8f8a;
+}
+
+#practice .strip span.today {
+  box-shadow: 0 0 0 1.5px #2a251f;
+}
+
+#practice .lips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 0 14px 6px;
+}
+
+#practice .lips span {
+  margin-right: 4px;
+}
+
+#practice button {
+  padding: 4px 10px;
+  border: 1px solid rgba(40, 36, 30, 0.25);
+  border-radius: 6px;
+  background: #fff;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+#practice button.primary {
+  border-color: #2f8f8a;
+  background: #2f8f8a;
+  color: #fff;
+}
+
+#practice button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+#practice button.link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #2f6f8f;
+  text-decoration: underline;
+}
+
+#practice .advice {
+  margin: 0 14px 8px;
+  color: #8a4b2a;
+}
+
+#practice .blocks {
+  margin: 4px 0 0;
+  padding: 0 8px;
+  list-style: none;
+}
+
+#practice .blocks > li {
+  padding: 8px 8px 10px;
+  border-radius: 8px;
+}
+
+#practice .blocks > li.next {
+  background: rgba(47, 143, 138, 0.09);
+}
+
+#practice .block-head {
+  display: flex;
+  justify-content: space-between;
+  font-weight: 600;
+}
+
+#practice .block-minutes {
+  font-weight: 400;
+  color: #6b6256;
+}
+
+#practice .blocks ul {
+  margin: 4px 0 8px;
+  padding: 0;
+  list-style: none;
+}
+
+#practice .blocks ul li {
+  display: flex;
+  justify-content: space-between;
+  padding: 1px 0 1px 16px;
+  position: relative;
+  color: #3d362d;
+}
+
+#practice .blocks ul li::before {
+  content: "○";
+  position: absolute;
+  left: 0;
+  color: #8f877b;
+}
+
+#practice .blocks ul li.done {
+  color: #8f877b;
+}
+
+#practice .blocks ul li.done::before {
+  content: "✓";
+  color: #2f8f8a;
+}
+
+#practice .tempo {
+  color: #8f877b;
+  font-variant-numeric: tabular-nums;
+}
+
+#practice footer {
+  display: flex;
+  gap: 8px;
+  padding: 6px 14px 0;
+}
+
+#coach {
+  position: fixed;
+  top: 52px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 380px;
+  max-width: calc(100vw - 24px);
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: rgba(250, 248, 244, 0.98);
+  box-shadow: 0 6px 24px rgba(40, 30, 15, 0.22);
+  color: #2a251f;
+  font-size: 13px;
+  z-index: 3;
+}
+
+#coach .kicker {
+  color: #6b6256;
+  font-size: 11px;
+  letter-spacing: 0.02em;
+}
+
+#coach .title {
+  margin: 2px 0 4px;
+  font-size: 16px;
+}
+
+#coach .text {
+  margin: 0 0 6px;
+  line-height: 1.4;
+}
+
+#coach .detail {
+  margin: 0 0 8px;
+  color: #6b6256;
+}
+
+#coach .clock {
+  margin: 4px 0 8px;
+  font-size: 30px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+#coach .buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+#coach button {
+  padding: 6px 12px;
+  border: 1px solid rgba(40, 36, 30, 0.25);
+  border-radius: 6px;
+  background: #fff;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+#coach button.primary {
+  border-color: #2f8f8a;
+  background: #2f8f8a;
+  color: #fff;
+}
+
+/* --- remote control, in Settings */
+
+.remote-setting {
+  border-top: 1px solid rgba(40, 36, 30, 0.1);
+  margin-top: 6px;
+  padding-top: 4px;
+}
+
+.remote-status {
+  margin: 0 14px 4px;
+  color: #6b6256;
+}
+
+.remote-status[data-state="connected"] {
+  color: #2f8f8a;
+}
+
+.remote-how {
+  padding: 0 14px;
+}
+
+.remote-how p {
+  margin: 4px 0;
+  line-height: 1.4;
+  white-space: normal;
+}
+
+.remote-how code {
+  display: block;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: rgba(40, 36, 30, 0.07);
+  font-size: 11px;
+  word-break: break-all;
+  user-select: all;
+}
+
+.remote-buttons {
+  display: flex;
+  gap: 6px;
+  margin: 6px 0;
+}
+
+.remote-buttons button {
+  padding: 4px 10px;
+  border: 1px solid rgba(40, 36, 30, 0.25);
+  border-radius: 6px;
+  background: #fff;
+  font: inherit;
+  cursor: pointer;
+}
+
+.remote-how .hint {
+  color: #6b6256;
+  font-size: 12px;
+}
+
+#settings-button.remote-on::after {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-left: 7px;
+  border-radius: 50%;
+  background: #4fc3b6;
+  vertical-align: 1px;
+}

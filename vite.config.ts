@@ -6,4 +6,11 @@ export default defineConfig({
   build: { target: 'es2022', chunkSizeWarningLimit: 9000 },
   // the layout worker (src/layout/verovio-worker.ts) imports Verovio as a module
   worker: { format: 'es' },
+  // the remote-control relay (worker/index.ts) runs under `pnpm relay` (wrangler dev) in development
+  server: {
+    proxy: {
+      '/remote': { target: 'http://localhost:8787', ws: true },
+      '/mcp': { target: 'http://localhost:8787' },
+    },
+  },
 })

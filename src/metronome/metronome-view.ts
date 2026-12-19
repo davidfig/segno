@@ -11,7 +11,7 @@
  */
 import type { SegnoSelect } from '../ui/select'
 import { readBars } from './bar-map'
-import { beatSign, Metronome, TapTempo, type Beat, type Meter } from './metronome'
+import { beatSign, clampBpm, Metronome, TapTempo, type Beat, type Meter } from './metronome'
 
 const TEMPI_KEY = 'segno.metronomeQpm'
 const LAST_KEY = 'segno.metronomeLastQpm'
@@ -242,6 +242,11 @@ export function metronomeView(onOpen: () => void, startBar: () => number) {
     stop,
     set onBeat(fn: (beat: Beat) => void) {
       onBeat = fn
+    },
+    /** Set the tempo (as the panel's −/+ do): kept for this piece. */
+    setTempo(bpm: number) {
+      placeStart()
+      setBpm(clampBpm(bpm))
     },
     /** What Listen does with the metronome. */
     get listenMode(): ListenMode {

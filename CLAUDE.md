@@ -42,7 +42,8 @@ its first 20 bars; in the sample, bars 18–40 with a jump from 30 back to 26).
 
 Like Golem Docs: free and local. Files sync across devices through the user's own storage (Google Drive and similar)
 or an optional file-sharing server. **No ai backend and no recognition server.** Everything that reads music runs on
-the device. Scans of old music are converted to MusicXML by the user's own ai (planned: skills for that), then
+the device. The one piece of server code is the remote-control relay (`worker/index.ts`, below): it passes a coach's
+commands to the stand and stores nothing. Scans of old music are converted to MusicXML by the user's own ai (planned: skills for that), then
 imported.
 
 ## Pipeline
@@ -140,6 +141,27 @@ Scan → user's own ai → MusicXML ──────────────�
   cents flat or sharp. `tuner.ts` (DOM-free) steadies the practice partner's pitch tracker, and reads notes above
   ~600 Hz again at the full input rate; `instruments.ts` has each instrument's transposition (written minus sounding
   semitones); `tuner-view.ts` is the panel. In dev, `segno.tuner.open((ctx) => node)` tunes any AudioNode.
+- `src/guide/` — guided practice. `programme.ts` (DOM-free): a programme's blocks and steps for a given day (week,
+  practice day, what's been played); the first is the trumpet comeback from David's vault note "Trumpet Comeback -
+  Daily Routine and Leveled Pieces". Steps point at a public-library version id (`v-…`) or words from a My library
+  title (the personal *Comeback Warm-up*), with a section or bars. `guide.ts`: the Practice button's panel (today's
+  blocks, the lip check-in, a fortnight strip, Export log) and the step runner on the coach card (`coach.ts`, top
+  middle): open the step at its tempo, listen, the review in a line, Next / Again / Slower / I'm tired, a rest timer as
+  long as the sound lasted. `log.ts`: the practice log in IndexedDB (`segno-practice`), one record per take or step
+  (every take is logged, with who ran it: guide, remote, own). `stand.ts`: the `Stand` interface main.ts implements
+  for the guide and remote control (open a target, tempo, listen with a take that ends by itself after the last note,
+  the next take). Feedback describes, never grades.
+- `src/library/excerpt.ts` — one section (counted where bar numbers restart) or some bars of a score, as MusicXML with
+  the attributes in force carried in; the stand shows a "No. 7 · Show all" chip while one is on.
+- `src/remote/` and `worker/` — remote control. Settings → Remote control opens a WebSocket from the page to
+  `/remote/ws/<secret>` (160-bit secret made on the device, in localStorage; New link replaces it). A coach (Claude
+  Code: `claude mcp add --scope user --transport http segno https://segno.band/mcp/<secret>`) calls `/mcp/<secret>`:
+  MCP over streamable HTTP, JSON answers only. `worker/index.ts` is the Worker: a Durable Object per secret (`Room`)
+  joins the two and stores nothing. The tools are listed once in `src/remote/tools.ts` (DOM-free, imported by both);
+  `remote.ts` carries them out on the page. The microphone only starts after a tap on the coach card. In dev,
+  `pnpm relay` runs the Worker on 8787 (`wrangler dev`, serving `dist/`, so build once) and Vite proxies `/mcp` and
+  `/remote` to it; `localStorage['segno.demoListen'] = '1'` makes the guide and remote listen to the synthetic take.
+  After changing wrangler.jsonc, run `pnpm exec wrangler types worker/worker-configuration.d.ts`.
 - `tools/pdf-reader-prototype/` — the Python glyph reader that proved the approach and the reference for `src/pdf`;
   `samples/` holds public-domain test parts (MuseScore 4, Finale).
 - `public/samples/` — test music. `koussevitzky-concerto-bass.musicxml` is the bass part read from the Trapkus edition

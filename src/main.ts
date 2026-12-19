@@ -21,6 +21,13 @@ import { doubtfulBars, getOriginal, removeOriginal, saveOriginal, type BarSource
 import { closeOriginal, drawOriginalBar } from './view/original-bar'
 import { fetchVersion, pieceCredit, preferredPart, type Catalogue, type CatalogueVersion } from './library/public-library'
 import { publicView } from './library/public-view'
+import { catalogue, fold, search } from './library/public-library'
+import { describeExcerpt, excerpt, sectionsOf, type Excerpt } from './library/excerpt'
+import { coachCard } from './guide/coach'
+import { guideView, logTake } from './guide/guide'
+import type { Target } from './guide/programme'
+import type { Stand, TakeResult } from './guide/stand'
+import { remoteControl } from './remote/remote'
 
 const stage = document.getElementById('stage')!
 const status = document.getElementById('status')!
@@ -85,6 +92,7 @@ function frame(now: number) {
   if (practice) {
     turnAhead()
     showFollowStatus()
+    if (autoStop) endAfterLastNote()
   }
   if (dirty) {
     dirty = false
@@ -327,11 +335,20 @@ let lastStatus = ''
 let metronomeForListen = false
 /** The metronome is counting in: the status line shows the count, not the follower. */
 let countingIn = false
+/** When this take started listening (performance.now), and whether it ends by itself after the last note. */
+let takeStarted = 0
+let autoStop = false
+/** Seconds on the session's clock when the player reached the last note, while it ends by itself. */
+let reachedEnd: number | null = null
+let lastTake: TakeResult | null = null
+let takeWaiters: ((t: TakeResult) => void)[] = []
 
 const TURN_AHEAD_SECONDS = 2.5
 
-async function startListening(source: Source) {
+async function startListening(source: Source, countIn?: boolean) {
   if (!timeline.length) return
+  takeStarted = performance.now()
+  reachedEnd = null
   tuner.close()
   clearReview()
   followIndex = null
@@ -350,7 +367,13 @@ async function startListening(source: Source) {
     return
   }
   const metronome = metronomeUi.metronome
-  if (source === 'microphone' && !metronome.running && metronomeUi.listenMode !== 'off') {
+  if (countIn !== undefined) {
+    // the guide or a coach asked: count in a bar (and keep clicking if the player chose that), or not at all
+    if (countIn && !metronome.running) {
+      metronomeForListen = true
+      await metronomeUi.start(1, metronomeUi.listenMode !== 'keep')
+    }
+  } else if (source === 'microphone' && !metronome.running && metronomeUi.listenMode !== 'off') {
     metronomeForListen = true
     await metronomeUi.start(1, metronomeUi.listenMode === 'count')
   }
@@ -393,6 +416,19 @@ function turnAhead() {
   }
 }
 
+/** For a take that ends by itself: once the last note has been heard and has stopped sounding for a moment. */
+function endAfterLastNote() {
+  const session = practice
+  if (!session || !timeline.length) return
+  const f = session.follower
+  if (reachedEnd === null && f.locked && f.position === timeline.length - 1) reachedEnd = session.now
+  if (reachedEnd === null) return
+  const last = session.notes[session.notes.length - 1]
+  const ended = last && last.end >= reachedEnd ? last.end : null
+  if (ended !== null && session.now - ended > 1.2) stopListening(true, 'end')
+  else if (session.now - reachedEnd > 20) stopListening(true, 'end') // a note held and held
+}
+
 function showFollowStatus() {
   if (!practice || countingIn) return
   const f = practice.follower
@@ -406,8 +442,9 @@ function showFollowStatus() {
   if (text !== lastStatus) status.textContent = lastStatus = text
 }
 
-function stopListening(showReview = true) {
+function stopListening(showReview = true, endedBy: 'end' | 'stop' = 'stop') {
   const session = listener.stop()
+  autoStop = false
   if (metronomeForListen) metronomeUi.stop()
   metronomeForListen = false
   countingIn = false
@@ -419,9 +456,35 @@ function stopListening(showReview = true) {
   if (session && showReview) {
     review = session.finish()
     openReview()
+    lastTake = takeResult(session, review, endedBy)
+    const waiting = takeWaiters
+    takeWaiters = []
+    for (const w of waiting) w(lastTake)
+    logTake(lastTake).catch(console.error)
   }
   updateOverlay()
   status.textContent = idleStatus()
+}
+
+/** What a take was, for the guide, the log and a remote coach. */
+function takeResult(session: PracticeSession, r: Review, endedBy: 'end' | 'stop'): TakeResult {
+  const f = session.follower
+  const m = metronomeUi.metronome
+  return {
+    title: [piece?.title ?? 'Untitled', describeExcerpt(excerptNow, sectionCount)].filter(Boolean).join(', '),
+    pieceId: piece ? (piece.origin?.version ?? piece.id.replace(/^public:/, '')) : '',
+    section: excerptNow?.section,
+    bars: excerptNow?.bars,
+    seconds: (performance.now() - takeStarted) / 1000,
+    voicedSeconds: session.notes.reduce((t, n) => t + Math.max(0, n.end - n.start), 0),
+    tempoSet: Math.round(m.qpm),
+    tempoKept: f.passes.length && f.secondsPerQuarter > 0 ? Math.round(60 / f.secondsPerQuarter) : undefined,
+    passes: r.passes.map((p) => ({ firstBar: p.firstBar, lastBar: p.lastBar })),
+    summary: r.summary,
+    places: r.places.map((p) => ({ bar: p.bar, items: p.items.map((i) => (i.of > 1 ? `${i.text} (${i.times} of ${i.of} times)` : i.text)) })),
+    endedBy,
+    at: Date.now(),
+  }
 }
 
 listenButton.addEventListener('click', () => {
@@ -550,9 +613,33 @@ let previewing: { v: CatalogueVersion; cat: Catalogue; instrument?: string } | n
 const addPreviewButton = document.getElementById('add-preview') as HTMLButtonElement
 /** The piece's whole MusicXML, every part in it. */
 let wholeScore = ''
+/** Only one study, or some bars, of the piece is on the stand; and how many sections the piece has. */
+let excerptNow: Excerpt | null = null
+let sectionCount = 0
+const excerptButton = document.getElementById('excerpt') as HTMLButtonElement
 
-/** Put a piece on the stand, in the part last read from it. */
-async function openPiece(next: Piece, previewXml?: string) {
+/** The part being read, cut down to the excerpt if there is one. */
+function shownXml(xml: string, part: string | null, cut: Excerpt | null): string {
+  const one = piece && piece.parts.length > 1 && part ? onePart(xml, part) : xml
+  sectionCount = sectionsOf(one).length
+  return cut ? excerpt(one, cut) : one
+}
+
+function showExcerptChip() {
+  const what = describeExcerpt(excerptNow, sectionCount)
+  excerptButton.hidden = !what
+  excerptButton.textContent = what ? `${what} · Show all` : ''
+}
+excerptButton.addEventListener('click', () => {
+  excerptButton.blur()
+  if (!piece) return
+  excerptNow = null
+  showExcerptChip()
+  show(shownXml(wholeScore, piece.part, null)).catch(fail)
+})
+
+/** Put a piece on the stand, in the part last read from it; with `cut`, only that study or those bars. */
+async function openPiece(next: Piece, previewXml?: string, cut: Excerpt | null = null) {
   if (practice || listener.listening) stopListening(false)
   clearReview()
   const xml = previewXml ?? (await working(`Opening ${next.title}…`, () => pieceSource(next)))
@@ -563,12 +650,22 @@ async function openPiece(next: Piece, previewXml?: string) {
   }
   if (!next.parts.length) next.parts = scoreInfo(xml, next.fileName).parts
   if (next.parts.length && !next.parts.some((p) => p.id === next.part)) next.part = next.parts[0].id
+  const was = piece
   piece = next
+  let toShow: string
+  try {
+    toShow = shownXml(xml, next.part, cut)
+  } catch (err) {
+    piece = was
+    throw err
+  }
   wholeScore = xml
+  excerptNow = cut
+  showExcerptChip()
   if (!next.preview) previewing = null
   addPreviewButton.hidden = !next.preview
   showParts()
-  await show(next.parts.length > 1 && next.part ? onePart(xml, next.part) : xml)
+  await show(toShow)
   await touchPiece(next)
   await showLibrary()
 }
@@ -618,7 +715,7 @@ partSelect.addEventListener('change', () => {
   piece.part = partSelect.value
   if (practice || listener.listening) stopListening(false)
   clearReview()
-  show(onePart(wholeScore, piece.part))
+  show(shownXml(wholeScore, piece.part, excerptNow))
     .then(() => touchPiece(piece!))
     .catch(fail)
 })
@@ -724,6 +821,14 @@ const publicLibrary = publicView(async (v, cat, how, instrument) => {
     if (mine.id !== piece?.id) await openPiece(mine)
     return
   }
+  libraryPanel.hidden = true
+  await openPublic(v, cat, instrument)
+})
+
+/** A public-library version on the stand without adding it (or the copy in My library, if it's there). */
+async function openPublic(v: CatalogueVersion, cat: Catalogue, instrument?: string, cut: Excerpt | null = null) {
+  const mine = (await listPieces()).find((p) => p.origin?.version === v.id)
+  if (mine) return openPiece(mine, undefined, cut)
   const work = cat.works.find((w) => w.id === v.work)
   const xml = await working(`Downloading ${work?.title ?? v.id}…`, () => fetchVersion(v))
   const info = scoreInfo(xml, `${v.id}.mxl`)
@@ -740,10 +845,9 @@ const publicLibrary = publicView(async (v, cat, how, instrument) => {
     credit: pieceCredit(v),
     preview: true,
   }
-  libraryPanel.hidden = true
-  await openPiece(look, xml)
+  await openPiece(look, xml, cut)
   previewing = { v, cat, instrument }
-})
+}
 
 addPreviewButton.addEventListener('click', () => {
   addPreviewButton.blur()
@@ -911,6 +1015,134 @@ if (import.meta.env.DEV) {
     demo().catch(fail)
   })
 }
+
+// --- the stand, for the practice guide and remote control: the same things the player's buttons do
+
+/** Every word of `query` in `text`, both folded (no accents, lower case). */
+const matches = (text: string, query: string) => {
+  const hay = fold(text)
+  return fold(query).split(' ').filter(Boolean).every((w) => hay.includes(w))
+}
+
+const stand: Stand = {
+  state() {
+    return {
+      score: piece && {
+        id: piece.origin?.version ?? piece.id.replace(/^public:/, ''),
+        title: piece.title,
+        section: excerptNow?.section,
+        bars: excerptNow?.bars,
+        sections: sectionCount,
+        preview: !!piece.preview,
+      },
+      tempo: this.tempo(),
+      listening: listener.listening || !!practice,
+      metronome: metronomeUi.metronome.running,
+      lastTake,
+    }
+  },
+  async pieces(query) {
+    const mine = (await listPieces())
+      .filter((p) => !query || matches(`${p.title} ${p.composer}`, query))
+      .map((p) => ({ id: p.origin?.version ?? p.id, title: p.title, composer: p.composer, source: 'mine' as const }))
+    if (!query) return mine
+    const cat = await catalogue()
+    const have = new Set(mine.map((p) => p.id))
+    const found = search(cat, { text: query }, 20).flatMap((r) =>
+      r.versions
+        .filter((v) => !have.has(v.id))
+        .map((v) => ({ id: v.id, title: r.work.title, composer: r.composers.map((c) => c.display).join(', '), source: 'public' as const })),
+    )
+    return [...mine, ...found]
+  },
+  async open(target: Target) {
+    const cut: Excerpt | null = target.section || target.bars ? { section: target.section, bars: target.bars } : null
+    const score = target.score.trim()
+    const pieces = await listPieces()
+    const byId = pieces.find((p) => p.id === score || p.origin?.version === score)
+    if (byId) {
+      await openPiece(byId, undefined, cut)
+    } else if (/^v-[a-z0-9]+$/.test(score)) {
+      const cat = await catalogue()
+      const v = cat.versions.find((x) => x.id === score)
+      if (!v) throw new Error(`The public library has no score ${score}.`)
+      await openPublic(v, cat, 'brass.trumpet', cut)
+    } else {
+      const mine = pieces.filter((p) => matches(p.title, score)).sort((a, b) => b.opened - a.opened)[0]
+      if (mine) await openPiece(mine, undefined, cut)
+      else {
+        const cat = await catalogue()
+        const v = search(cat, { text: score }, 1)[0]?.versions[0]
+        if (!v) throw new Error(`“${score}” isn't in My library or the public library. Drop the file on Segno to add it.`)
+        await openPublic(v, cat, undefined, cut)
+      }
+    }
+    libraryPanel.hidden = true
+    return { title: piece?.title ?? score, sections: sectionCount }
+  },
+  setTempo(bpm) {
+    metronomeUi.setTempo(bpm)
+  },
+  tempo() {
+    const m = metronomeUi.metronome
+    return Math.round(m.bpmAt(m.bar))
+  },
+  async listen({ countIn }) {
+    if (practice || listener.listening) stopListening(false)
+    if (!timeline.length) throw new Error('Nothing on the stand to listen to yet.')
+    if (import.meta.env.DEV && localStorage.getItem('segno.demoListen')) {
+      // dev only: the guide and remote control hear the synthetic take instead of the microphone
+      await demo(timeline[0].bar, timeline[timeline.length - 1].bar, 0, 0)
+      autoStop = true
+      return
+    }
+    await startListening('microphone', countIn)
+    if (!practice) throw new Error(status.textContent || "Couldn't start the microphone.")
+    autoStop = true
+  },
+  stopListening() {
+    if (!practice && !listener.listening) return null
+    const before = lastTake
+    stopListening(true, 'stop')
+    return lastTake !== before ? lastTake : null
+  },
+  nextTake(timeoutMs) {
+    return new Promise((resolve) => {
+      const w = (t: TakeResult) => {
+        clearTimeout(timer)
+        resolve(t)
+      }
+      const timer = setTimeout(() => {
+        takeWaiters = takeWaiters.filter((x) => x !== w)
+        resolve(null)
+      }, timeoutMs)
+      takeWaiters.push(w)
+    })
+  },
+  async metronome(on) {
+    if (on) await metronomeUi.start()
+    else metronomeUi.stop()
+  },
+  audioReady() {
+    return sharedAudio().state === 'running'
+  },
+}
+
+const coach = coachCard()
+const guide = guideView(stand, coach, () => {
+  libraryPanel.hidden = true
+  settingsPanel.hidden = false
+})
+const remote = remoteControl({
+  stand,
+  coach,
+  plan: () => guide.plan(),
+  runBlock: (id) => void guide.runBlock(id).catch(fail),
+  guideRunning: () => guide.running,
+})
+settingsPanel.append(remote.settingsSection())
+remote.onChange(() => settingsButton.classList.toggle('remote-on', remote.state === 'connected'))
+settingsButton.classList.toggle('remote-on', remote.state === 'connected')
 
 requestAnimationFrame(frame)
 lastPiece()

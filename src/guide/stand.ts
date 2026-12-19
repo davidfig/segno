@@ -1,0 +1,49 @@
+import type { Target } from './programme'
+
+/** What a take was, in the words the review uses: for the guide, the log and a remote coach. */
+export interface TakeResult {
+  title: string
+  pieceId: string
+  section?: number
+  bars?: [number, number]
+  /** Wall-clock seconds from the start of listening to the end. */
+  seconds: number
+  /** Seconds of it that were sound (notes heard). */
+  voicedSeconds: number
+  tempoSet: number
+  /** ♩ per minute the player kept, when the follower heard enough to say. */
+  tempoKept?: number
+  /** Bars played, first and last, per pass through the music. */
+  passes: { firstBar: number; lastBar: number }[]
+  summary: string
+  places: { bar: number; items: string[] }[]
+  endedBy: 'end' | 'stop'
+  at: number
+}
+
+export interface StandState {
+  score: { id: string; title: string; section?: number; bars?: [number, number]; sections: number; preview: boolean } | null
+  tempo: number
+  listening: boolean
+  metronome: boolean
+  lastTake: TakeResult | null
+}
+
+/** What the guide and remote control can do with the stand: the same things the player can do with its buttons. */
+export interface Stand {
+  state(): StandState
+  pieces(query?: string): Promise<{ id: string; title: string; composer: string; source: 'mine' | 'public'; sections?: string[] }[]>
+  /** Put a score (or one section, or some bars of it) on the stand. Throws with a message the player can act on. */
+  open(target: Target): Promise<{ title: string; sections: number }>
+  setTempo(bpm: number): void
+  tempo(): number
+  /** Start listening through the microphone. Call from a tap: browsers want one before the microphone and sound. */
+  listen(options: { countIn: boolean }): Promise<void>
+  /** End the take now; null if nothing was being heard. */
+  stopListening(): TakeResult | null
+  /** The next take to end, or null on timeout. */
+  nextTake(timeoutMs: number): Promise<TakeResult | null>
+  metronome(on: boolean): Promise<void>
+  /** Whether sound can start without a tap (the audio context is running). */
+  audioReady(): boolean
+}

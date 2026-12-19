@@ -8,11 +8,20 @@
         "command": "pnpm build"
     },
 
-    // The app is static: no Worker code, only assets. Unknown paths get the app.
+    // The app is static files. The only Worker code is the remote-control relay (worker/index.ts), which runs for
+    // /mcp/* and /remote/*; every other path is served from the assets, and unknown paths get the app.
+    "main": "worker/index.ts",
     "assets": {
         "directory": "./dist",
-        "not_found_handling": "single-page-application"
+        "not_found_handling": "single-page-application",
+        "run_worker_first": ["/mcp/*", "/remote/*"]
     },
+
+    // One Durable Object per remote-control link joins a stand's WebSocket to its coach's MCP calls. Stores nothing.
+    "durable_objects": {
+        "bindings": [{ "name": "ROOMS", "class_name": "Room" }]
+    },
+    "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }],
 
     "routes": [
         { "pattern": "segno.band", "custom_domain": true },

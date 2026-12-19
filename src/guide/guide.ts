@@ -1,0 +1,444 @@
+/**
+ * Guided practice: the Practice panel (today's blocks, the lip check-in, the days played) and the step runner, which
+ * takes a block one step at a time on the coach card: open the step on the stand at its tempo, listen, say what the
+ * review heard, time the rest, and log it. Every step has Skip and I'm tired; the player can open anything else at any
+ * time. Feedback describes, never grades (Segno's rule).
+ */
+import type { Coach, CoachButton } from './coach'
+import { addStep, checkIn, daysBetween, exportLog, localDate, allSteps, onLogChange, setCheckIn, type Lips, type Outcome, type StepRecord } from './log'
+import { TRUMPET_COMEBACK, type Block, type BlockId, type DayContext, type Programme, type Step } from './programme'
+import type { Stand, TakeResult } from './stand'
+
+/** Who the next take belongs to, for the log. The guide and remote control set it; otherwise the player's own. */
+export const takeContext: { source: StepRecord['source']; block?: string; step?: string } = { source: 'own' }
+
+/** Every take that ends goes in the log, with whoever it belongs to. */
+export async function logTake(take: TakeResult, outcome: Outcome = 'done'): Promise<void> {
+  await addStep({
+    source: takeContext.source,
+    block: takeContext.block,
+    step: takeContext.step,
+    title: take.title,
+    pieceId: take.pieceId,
+    section: take.section,
+    bars: take.bars,
+    outcome,
+    tempoSet: take.tempoSet,
+    tempoKept: take.tempoKept,
+    seconds: Math.round(take.seconds),
+    voicedSeconds: Math.round(take.voicedSeconds),
+    summary: take.summary,
+    places: take.places.map((p) => p.bar),
+    at: take.at,
+  })
+}
+
+export interface Today {
+  programme: Programme
+  ctx: DayContext
+  blocks: Block[]
+  /** `${block}:${step}` done or skipped today through the guide. */
+  done: Set<string>
+  lips: Lips | null
+  /** Dates with any practice, for the strip. */
+  days: Set<string>
+}
+
+export async function today(programme: Programme = TRUMPET_COMEBACK): Promise<Today> {
+  const steps = await allSteps()
+  const date = localDate()
+  const days = new Set(steps.map((s) => s.date))
+  const first = [...days].sort()[0] ?? date
+  const before = [...days].filter((d) => d < date).length
+  const played = new Set<string>()
+  for (const s of steps) if (s.pieceId && s.outcome === 'done') played.add(s.pieceId)
+  const ctx: DayContext = { week: Math.floor(daysBetween(first, date) / 7) + 1, day: before + 1, played }
+  const done = new Set(steps.filter((s) => s.date === date && s.source === 'guide' && s.block && s.step && s.outcome !== 'tired').map((s) => `${s.block}:${s.step}`))
+  return { programme, ctx, blocks: programme.blocks(ctx), done, lips: (await checkIn(date))?.lips ?? null, days }
+}
+
+const LIPS: { value: Lips; label: string }[] = [
+  { value: 'fresh', label: 'Fresh' },
+  { value: 'tired', label: 'A bit tired' },
+  { value: 'sore', label: 'Sore' },
+]
+const LIPS_ADVICE: Record<Lips, string> = {
+  fresh: '',
+  tired: 'A bit tired: keep it soft and short today, and stop at the first thin tone.',
+  sore: 'Sore: take today off, or play only the warm-up, very softly.',
+}
+
+export function guideView(stand: Stand, coach: Coach, openSettings: () => void) {
+  const button = document.getElementById('practice-button') as HTMLButtonElement
+  const panel = document.createElement('aside')
+  panel.id = 'practice'
+  panel.hidden = true
+  panel.setAttribute('aria-label', 'Practice')
+  document.body.append(panel)
+  let running: BlockId | null = null
+  /** Set to stop the block being run (another started, or the player stopped it). */
+  let stopRun = false
+
+  const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', text = '') => {
+    const e = document.createElement(tag)
+    if (cls) e.className = cls
+    if (text) e.textContent = text
+    return e
+  }
+
+  async function render() {
+    const t = await today()
+    const head = el('header')
+    const h2 = el('h2', '', 'Practice')
+    const close = el('button', 'close', '×')
+    close.type = 'button'
+    close.setAttribute('aria-label', 'Close')
+    close.addEventListener('click', () => setOpen(false))
+    head.append(h2, close)
+
+    const where = el('p', 'where', `${t.programme.title} · week ${t.ctx.week} · day ${t.ctx.day}`)
+
+    // the last fortnight: a square per day, filled where something was played
+    const strip = el('div', 'strip')
+    strip.setAttribute('aria-label', 'Days played in the last two weeks')
+    const date = localDate()
+    for (let i = 13; i >= 0; i--) {
+      const d = localDate(Date.now() - i * 86_400_000)
+      const day = el('span', [t.days.has(d) ? 'played' : '', d === date ? 'today' : ''].filter(Boolean).join(' '))
+      day.title = `${new Date(d + 'T12:00').toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' })}${t.days.has(d) ? ': played' : ''}`
+      strip.append(day)
+    }
+
+    const lips = el('div', 'lips')
+    if (t.lips) {
+      lips.append(el('span', '', `Lips today: ${LIPS.find((l) => l.value === t.lips)?.label.toLowerCase()}`))
+      const change = el('button', 'link', 'Change')
+      change.type = 'button'
+      change.addEventListener('click', () => askLips(true))
+      lips.append(change)
+      if (LIPS_ADVICE[t.lips]) panel.dataset.advice = LIPS_ADVICE[t.lips]
+    } else {
+      lips.append(el('span', '', 'How do your lips feel?'))
+      for (const l of LIPS) {
+        const b = el('button', 'choice', l.label)
+        b.type = 'button'
+        b.addEventListener('click', () => setCheckIn(l.value).catch(console.error))
+        lips.append(b)
+      }
+    }
+    const advice = t.lips && LIPS_ADVICE[t.lips] ? el('p', 'advice', LIPS_ADVICE[t.lips]) : null
+
+    const next = t.blocks.find((b) => b.steps.some((s) => !t.done.has(`${b.id}:${s.id}`)))
+    const blocks = el('ol', 'blocks')
+    for (const b of t.blocks) {
+      const li = el('li')
+      if (b === next) li.classList.add('next')
+      const top = el('div', 'block-head')
+      top.append(el('span', 'block-title', `${b.id} · ${b.title}`), el('span', 'block-minutes', `${b.minutes} min`))
+      const steps = el('ul')
+      let left = 0
+      for (const s of b.steps) {
+        const done = t.done.has(`${b.id}:${s.id}`)
+        if (!done) left++
+        const row = el('li', done ? 'done' : '', s.title)
+        if (s.tempo) row.append(el('span', 'tempo', `♩ ${s.tempo}`))
+        steps.append(row)
+      }
+      const start = el('button', b === next ? 'primary' : '', running === b.id ? 'Running' : left === 0 ? 'Again' : left < b.steps.length ? 'Continue' : 'Start')
+      start.type = 'button'
+      start.disabled = running === b.id
+      start.addEventListener('click', () => runBlock(b.id, left === 0).catch(console.error))
+      li.append(top, steps, start)
+      blocks.append(li)
+    }
+
+    const foot = el('footer')
+    const exp = el('button', '', 'Export log')
+    exp.type = 'button'
+    exp.title = 'Save the practice log as a JSON file'
+    exp.addEventListener('click', () => download().catch(console.error))
+    const remote = el('button', '', 'Remote control…')
+    remote.type = 'button'
+    remote.title = 'Let an AI coach on another device run the session'
+    remote.addEventListener('click', () => {
+      setOpen(false)
+      openSettings()
+    })
+    foot.append(exp, remote)
+
+    panel.replaceChildren(...[head, where, strip, lips, advice, blocks, foot].filter((x): x is HTMLElement => !!x))
+  }
+
+  async function download() {
+    const blob = await exportLog()
+    const a = document.createElement('a')
+    a.href = URL.createObjectURL(blob)
+    a.download = `segno-practice-log-${localDate()}.json`
+    a.click()
+    setTimeout(() => URL.revokeObjectURL(a.href), 10_000)
+  }
+
+  function setOpen(open: boolean) {
+    panel.hidden = !open
+    button.setAttribute('aria-expanded', String(open))
+    if (open) render().catch(console.error)
+  }
+  button.addEventListener('click', () => {
+    button.blur()
+    setOpen(panel.hidden === true)
+  })
+  onLogChange(() => {
+    if (!panel.hidden) render().catch(console.error)
+  })
+
+  async function askLips(force = false): Promise<Lips | null> {
+    if (!force) {
+      const have = await checkIn()
+      if (have) return have.lips
+    }
+    const v = await coach.show({
+      kicker: 'Before you start',
+      title: 'How do your lips feel?',
+      buttons: LIPS.map((l, i) => ({ label: l.label, value: l.value, primary: i === 0 })),
+    })
+    if (!v) return null
+    await setCheckIn(v as Lips)
+    coach.hide()
+    return v as Lips
+  }
+
+  // --- running a block
+
+  async function runBlock(id: BlockId, again = false) {
+    if (running) {
+      stopRun = true
+      coach.hide()
+      await new Promise((r) => setTimeout(r, 50))
+    }
+    stopRun = false
+    running = id
+    setOpen(false)
+    try {
+      const lips = await askLips()
+      if (!lips || stopRun) return
+      if (lips === 'sore' && id !== 'A') {
+        const go = await coach.show({ kicker: `Block ${id}`, title: 'Sore lips', text: LIPS_ADVICE.sore, buttons: [{ label: 'Play anyway', value: 'go' }, { label: 'Not today', value: 'no', primary: true }] })
+        if (go !== 'go') return coach.hide()
+      }
+      const t = await today()
+      const block = t.blocks.find((b) => b.id === id)!
+      const steps = again ? block.steps : block.steps.filter((s) => !t.done.has(`${id}:${s.id}`))
+      let ended: 'done' | 'tired' | 'stopped' = 'done'
+      for (const [i, step] of steps.entries()) {
+        if (stopRun) return
+        const kicker = `Block ${id} · ${block.title} · ${block.steps.indexOf(step) + 1} of ${block.steps.length}`
+        const outcome = await runStep(id, step, kicker)
+        if (outcome === 'stopped') {
+          ended = 'stopped'
+          break
+        }
+        if (outcome === 'tired') {
+          ended = 'tired'
+          break
+        }
+        if (i === steps.length - 1) break
+      }
+      if (stopRun) return
+      const nextBlock = t.blocks[t.blocks.findIndex((b) => b.id === id) + 1]
+      const later = new Date(Date.now() + 60 * 60_000).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
+      await coach.show({
+        kicker: `Block ${id} · ${block.title}`,
+        title: ended === 'tired' ? 'Stopped: tired' : ended === 'stopped' ? 'Stopped' : 'Block done',
+        text:
+          ended === 'tired'
+            ? 'Good call. Take the horn away and let the lips flap. Tomorrow will tell how today went.'
+            : nextBlock
+              ? `Next: Block ${nextBlock.id}, ${nextBlock.title.toLowerCase()}, any time after ${later}.`
+              : 'That was the last block today. Lips flap, horn away.',
+        buttons: [{ label: 'Close', value: 'close', primary: true }],
+      })
+      coach.hide()
+    } finally {
+      takeContext.source = 'own'
+      takeContext.block = takeContext.step = undefined
+      if (running === id) running = null
+      if (!panel.hidden) render().catch(console.error)
+    }
+  }
+
+  async function logStep(block: BlockId, step: Step, outcome: Outcome, seconds?: number) {
+    await addStep({ source: 'guide', block, step: step.id, title: step.title, outcome, seconds })
+  }
+
+  const TIRED: CoachButton = { label: "I'm tired", value: 'tired' }
+  const SKIP: CoachButton = { label: 'Skip', value: 'skip' }
+  const STOP: CoachButton = { label: 'Stop the block', value: 'stop' }
+
+  async function runStep(block: BlockId, step: Step, kicker: string): Promise<Outcome | 'stopped'> {
+    const started = performance.now()
+    const elapsed = () => Math.round((performance.now() - started) / 1000)
+
+    if (step.mode !== 'play' || !step.target) {
+      const v = await coach.show({
+        kicker,
+        title: step.title,
+        text: step.how,
+        countdown: step.mode === 'timer' ? (step.minutes ?? 1) * 60 : undefined,
+        countdownValue: 'done',
+        buttons: [{ label: 'Done', value: 'done', primary: true }, SKIP, TIRED],
+      })
+      if (v === null) return 'stopped'
+      const outcome: Outcome = v === 'skip' ? 'skipped' : v === 'tired' ? 'tired' : 'done'
+      await logStep(block, step, outcome, elapsed())
+      return outcome
+    }
+
+    // a step to play: put it on the stand
+    let tempo = step.tempo ?? stand.tempo()
+    for (;;) {
+      try {
+        await stand.open(step.target)
+        break
+      } catch (err) {
+        const v = await coach.show({
+          kicker,
+          title: step.title,
+          text: err instanceof Error ? err.message : String(err),
+          buttons: [{ label: 'Try again', value: 'again' }, { ...SKIP, primary: true }, STOP],
+        })
+        if (v === 'again') continue
+        if (v === 'skip') {
+          await logStep(block, step, 'skipped')
+          return 'skipped'
+        }
+        return 'stopped'
+      }
+    }
+    stand.setTempo(tempo)
+
+    for (;;) {
+      const v = await coach.show({
+        kicker,
+        title: step.title,
+        text: step.how,
+        detail: `♩ = ${tempo} · a bar counted in`,
+        buttons: [{ label: 'Start', value: 'start', primary: true }, SKIP, TIRED],
+      })
+      if (v === null) return 'stopped'
+      if (v === 'skip' || v === 'tired') {
+        const outcome: Outcome = v === 'skip' ? 'skipped' : 'tired'
+        await logStep(block, step, outcome)
+        return outcome
+      }
+
+      // listen until the take ends on its own, or the player stops it
+      takeContext.source = 'guide'
+      takeContext.block = block
+      takeContext.step = step.id
+      try {
+        await stand.listen({ countIn: true })
+      } catch (err) {
+        const again = await coach.show({ kicker, title: "Couldn't listen", text: err instanceof Error ? err.message : String(err), buttons: [{ label: 'Try again', value: 'again', primary: true }, SKIP, STOP] })
+        if (again === 'again') continue
+        if (again === 'skip') {
+          await logStep(block, step, 'skipped')
+          return 'skipped'
+        }
+        return 'stopped'
+      }
+      const takeEnded = stand.nextTake(6 * 3600_000)
+      const answer = coach.show({
+        kicker,
+        title: step.title,
+        text: 'Listening. Play when the count-in ends; it stops by itself after the last note.',
+        detail: `♩ = ${tempo}`,
+        buttons: [{ label: 'Stop', value: 'stop', primary: true }, TIRED],
+      })
+      const first = await Promise.race([takeEnded.then((t) => ({ t, a: null as string | null })), answer.then((a) => ({ t: null as TakeResult | null, a }))])
+      let take = first.t
+      if (!take) {
+        if (first.a === null) {
+          stand.stopListening()
+          return 'stopped'
+        }
+        take = stand.stopListening() ?? (await Promise.race([takeEnded, new Promise<null>((r) => setTimeout(() => r(null), 500))]))
+        if (first.a === 'tired') return 'tired'
+      }
+      if (!take) continue
+
+      const places = take.places.length
+        ? `${take.places.length} ${take.places.length === 1 ? 'bar' : 'bars'} to look at: ${take.places.map((p) => p.bar).join(', ')}.`
+        : 'Nothing stood out.'
+      const kept = take.tempoKept ? `♩ ≈ ${take.tempoKept} (set ${take.tempoSet})` : `set ♩ = ${take.tempoSet}`
+      const after = await coach.show({
+        kicker,
+        title: step.title,
+        text: `${take.summary}. ${places}`,
+        detail: `${kept} · ${Math.round(take.seconds)} s`,
+        buttons: [
+          { label: 'Next', value: 'next', primary: true },
+          { label: 'Again', value: 'again' },
+          { label: `Slower (♩ ${Math.max(40, tempo - 6)})`, value: 'slower' },
+          TIRED,
+        ],
+      })
+      if (after === null) return 'stopped'
+      if (after === 'tired') return 'tired'
+      if (after === 'again') continue
+      if (after === 'slower') {
+        tempo = Math.max(40, tempo - 6)
+        stand.setTempo(tempo)
+        continue
+      }
+      // rest about as long as the sound lasted: lips recover while the horn is down
+      const rest = Math.max(10, Math.min(120, Math.round(take.voicedSeconds)))
+      const r = await coach.show({
+        kicker,
+        title: 'Rest',
+        text: 'Horn off the lips, as long as you played.',
+        countdown: rest,
+        countdownValue: 'done',
+        buttons: [{ label: 'Skip rest', value: 'done' }],
+      })
+      if (r === null) return 'stopped'
+      return 'done'
+    }
+  }
+
+  return {
+    open: () => setOpen(true),
+    close: () => setOpen(false),
+    runBlock: (id: BlockId) => runBlock(id),
+    get running() {
+      return running
+    },
+    /** The panel's buttons and the plan, for get_today. */
+    async plan() {
+      const t = await today()
+      return {
+        programme: t.programme.title,
+        week: t.ctx.week,
+        day: t.ctx.day,
+        lips: t.lips,
+        running,
+        blocks: t.blocks.map((b) => ({
+          id: b.id,
+          title: b.title,
+          minutes: b.minutes,
+          steps: b.steps.map((s) => ({
+            id: s.id,
+            title: s.title,
+            how: s.how,
+            mode: s.mode,
+            score: s.target?.score,
+            section: s.target?.section,
+            bars: s.target?.bars ? `${s.target.bars[0]}-${s.target.bars[1]}` : undefined,
+            tempo: s.tempo,
+            minutes: s.minutes,
+            done: t.done.has(`${b.id}:${s.id}`),
+          })),
+        })),
+      }
+    },
+  }
+}

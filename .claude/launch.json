@@ -21,6 +21,14 @@
         "--bypass-lock"
       ],
       "port": 5242
+    },
+    {
+      "name": "relay",
+      "runtimeExecutable": "pnpm",
+      "runtimeArgs": [
+        "relay"
+      ],
+      "port": 8787
     }
   ]
 }
