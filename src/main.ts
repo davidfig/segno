@@ -1080,6 +1080,15 @@ const stand: Stand = {
     libraryPanel.hidden = true
     return { title: piece?.title ?? score, sections: sectionCount }
   },
+  async addScore(fileName, musicxml, open) {
+    const read = await readScore(new File([musicxml], fileName, { type: 'application/vnd.recordare.musicxml+xml' }))
+    const added = await addPiece(read.xml, fileName)
+    await removeOriginal(added.id)
+    // a new version of the score on the stand goes on the stand in its place
+    if (open || added.id === piece?.id) await openPiece(added)
+    else await showLibrary()
+    return { id: added.id, title: added.title, parts: added.parts.length, sections: sectionsOf(read.xml).length }
+  },
   setTempo(bpm) {
     metronomeUi.setTempo(bpm)
   },

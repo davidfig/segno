@@ -163,6 +163,18 @@ export function remoteControl(deps: RemoteDeps) {
         const opened = await stand.open({ score: String(args.score), section: typeof args.section === 'number' ? args.section : undefined, bars })
         return { opened: opened.title, sections: opened.sections, tempo: stand.tempo() }
       }
+      case 'add_score': {
+        const xml = String(args.musicxml ?? '')
+        const name = String(args.file_name ?? 'score.musicxml').replace(/[\\/]/g, '-').slice(0, 200)
+        if (xml.length > 900_000) throw new Error('That score is over 900 KB; Segno takes MusicXML up to 900 KB this way.')
+        if (!/<score-(partwise|timewise)\b/.test(xml)) throw new Error("That isn't MusicXML: there's no <score-partwise> in it.")
+        const added = await stand.addScore(/\.(musicxml|xml)$/i.test(name) ? name : `${name}.musicxml`, xml, args.open === true)
+        coach
+          .show({ kicker: 'From your coach', title: 'Added to My library', text: added.title, buttons: [{ label: 'OK', value: 'ok', primary: true }] })
+          .then((v) => v !== null && coach.hide())
+          .catch(console.error)
+        return added
+      }
       case 'set_tempo':
         stand.setTempo(Number(args.bpm))
         return { tempo: stand.tempo() }

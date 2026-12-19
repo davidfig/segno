@@ -35,6 +35,8 @@ export interface Stand {
   pieces(query?: string): Promise<{ id: string; title: string; composer: string; source: 'mine' | 'public'; sections?: string[] }[]>
   /** Put a score (or one section, or some bars of it) on the stand. Throws with a message the player can act on. */
   open(target: Target): Promise<{ title: string; sections: number }>
+  /** Add MusicXML to My library, as a dropped file is; optionally put it on the stand. */
+  addScore(fileName: string, musicxml: string, open: boolean): Promise<{ id: string; title: string; parts: number; sections: number }>
   setTempo(bpm: number): void
   tempo(): number
   /** Start listening through the microphone. Call from a tap: browsers want one before the microphone and sound. */

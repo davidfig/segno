@@ -3,8 +3,8 @@
  * lists these to the assistant and passes each call to the open Segno page, which carries it out (`remote.ts`). DOM-free,
  * so the Worker imports it too.
  *
- * Nothing here reads files or runs code on the device: the stand opens scores already in the library or the public
- * library, sets the tempo, shows a message, and reports what it heard. The microphone only starts after the player taps.
+ * Nothing here reads files or runs code on the device: the stand opens scores in the library or the public library,
+ * adds MusicXML the coach sends to the library (as a dropped file would be), sets the tempo, shows a message, and reports what it heard. The microphone only starts after the player taps.
  */
 
 export interface ToolDef {
@@ -129,6 +129,21 @@ export const TOOLS: ToolDef[] = [
     name: 'metronome',
     description: 'Start or stop the metronome on its own (without listening). Starting may need a tap on the stand the first time.',
     inputSchema: { type: 'object', properties: { on: { type: 'boolean' } }, required: ['on'], additionalProperties: false },
+  },
+  {
+    name: 'add_score',
+    description:
+      "Add a score to the player's library (My library) on the practice device, as if they had dropped the file on Segno: MusicXML text (.musicxml or uncompressed .xml), up to 900 KB. A file with the same name and title as one already there replaces it (a new version of the same score); anything else is added beside it. Optionally put it on the stand. The stand shows a note saying what was added.",
+    inputSchema: {
+      type: 'object',
+      properties: {
+        file_name: { type: 'string', description: "The file's name, e.g. 'Comeback Warm-up (personal copy).musicxml'." },
+        musicxml: { type: 'string', description: 'The whole MusicXML document.' },
+        open: { type: 'boolean', description: 'Put it on the stand after adding (default false).' },
+      },
+      required: ['file_name', 'musicxml'],
+      additionalProperties: false,
+    },
   },
   {
     name: 'get_today',
