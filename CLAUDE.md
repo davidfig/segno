@@ -149,11 +149,13 @@ Scan → user's own ai → MusicXML ──────────────�
   Daily Routine and Leveled Pieces". Steps point at a public-library version id (`v-…`) or words from a My library
   title (the personal *Comeback Warm-up*), with a section or bars. `guide.ts`: the Practice button's panel (today's
   blocks, the lip check-in, a fortnight strip, Export log) and the step runner on the coach card (`coach.ts`, top
-  middle; × closes it and stops the block; `view/card-place.ts` puts it where the music keeps its size: beside the pages, on blank paper under the last line, or above): open the step at its tempo, listen, the review in a line, Next / Again / Slower / I'm tired, a rest timer as
-  long as the sound lasted. `log.ts`: the practice log in IndexedDB (`segno-practice`), one record per take or step
-  (every take is logged, with who ran it: guide, remote, own). `stand.ts`: the `Stand` interface main.ts implements
-  for the guide and remote control (open a target, tempo, listen with a take that ends by itself after the last note,
-  the next take). Feedback describes, never grades.
+  middle; × closes it and stops the block; `view/card-place.ts` puts it where the music keeps its size: beside the
+  pages, on blank paper under the last line, or above): open the step at its tempo, listen, the review in a line (the
+  Review panel stays closed; the card's Show review opens it), Next / Again / Slower / I'm tired, a rest timer as long
+  as the sound lasted. `log.ts`: the practice log in IndexedDB (`segno-practice`), one record per take or step (every
+  take is logged, with who ran it: guide, remote, own). `stand.ts`: the `Stand` interface main.ts implements for the
+  guide and remote control (open a target, tempo, listen with a take that ends by itself after the last note, the next
+  take). Feedback describes, never grades.
 - `src/library/excerpt.ts` — one section (counted where bar numbers restart) or some bars of a score, as MusicXML with
   the attributes in force carried in; the stand shows a "No. 7 · Show all" chip while one is on.
 - `src/remote/` and `worker/` — remote control. Settings → Remote control opens a WebSocket from the page to

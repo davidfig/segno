@@ -300,12 +300,19 @@ export function guideView(stand: Stand, coach: Coach, openSettings: () => void) 
   /** Whether the metronome clicks on through a take, after the count-in: the card's switch, off until turned on. */
   let clicks = false
   const metronomeSwitch: CoachCard['toggle'] = {
-    label: 'Metronome',
+    label: (on) => `Metronome ${on ? 'on' : 'off'}`,
     on: () => clicks,
     set: (on) => {
       clicks = on
       stand.takeClicks(on).catch(console.error)
     },
+  }
+
+  /** Opens the Review panel for the take just played; it doesn't open by itself during practice. */
+  const reviewSwitch: CoachCard['toggle'] = {
+    label: (on) => (on ? 'Hide review' : 'Show review'),
+    on: () => stand.reviewShown(),
+    set: (on) => stand.showReview(on),
   }
 
   async function runStep(block: BlockId, step: Step, kicker: string, ask: Coach['show'], stopped: () => boolean): Promise<Outcome | 'stopped' | 'closed'> {
@@ -428,6 +435,7 @@ export function guideView(stand: Stand, coach: Coach, openSettings: () => void) 
           { label: `Slower (♩ ${Math.max(40, tempo - 6)})`, value: 'slower' },
           TIRED,
         ],
+        toggle: reviewSwitch,
       })
       if (after === null) return 'closed'
       if (after === 'tired') return 'tired'
@@ -446,6 +454,7 @@ export function guideView(stand: Stand, coach: Coach, openSettings: () => void) 
         countdown: rest,
         countdownValue: 'done',
         buttons: [{ label: 'Skip rest', value: 'done' }],
+        toggle: reviewSwitch,
       })
       if (r === null) return 'closed'
       return 'done'

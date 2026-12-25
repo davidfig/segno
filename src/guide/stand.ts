@@ -42,6 +42,9 @@ export interface Stand {
   /** Start listening through the microphone. Call from a tap: browsers want one before the microphone and sound. */
   /** `clicks`: whether the metronome clicks on after the count-in; left out, as Listen is set to. */
   listen(options: { countIn: boolean; clicks?: boolean }): Promise<void>
+  /** The Review panel: it stays closed after the guide's takes until the player opens it. */
+  reviewShown(): boolean
+  showReview(on: boolean): void
   /** Turn the metronome's clicks on or off during a take. */
   takeClicks(on: boolean): Promise<void>
   /**

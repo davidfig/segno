@@ -25,7 +25,7 @@ import { catalogue, fold, search } from './library/public-library'
 import { describeExcerpt, excerpt, sectionsOf, type Excerpt } from './library/excerpt'
 import { coachCard } from './guide/coach'
 import { cardPlacer } from './view/card-place'
-import { guideView, logTake } from './guide/guide'
+import { guideView, logTake, takeContext } from './guide/guide'
 import type { Target } from './guide/programme'
 import type { Stand, TakeResult } from './guide/stand'
 import { remoteControl } from './remote/remote'
@@ -463,7 +463,7 @@ function stopListening(showReview = true, endedBy: 'end' | 'stop' = 'stop') {
   followIndex = null
   if (session && showReview) {
     review = session.finish()
-    openReview()
+    openReview(takeContext.source !== 'guide') // the guide's card says it in a line, and can open it
     lastTake = takeResult(session, review, endedBy)
     const waiting = takeWaiters
     takeWaiters = []
@@ -536,7 +536,7 @@ metronomeUi.onBeat = (beat) => {
 
 // --- the review
 
-function openReview() {
+function openReview(show = true) {
   if (!review) return
   reviewSummary.textContent = review.places.length
     ? `${review.summary}. ${review.places.length} ${review.places.length === 1 ? 'bar' : 'bars'} to look at.`
@@ -568,7 +568,7 @@ function openReview() {
       return li
     }),
   )
-  reviewPanel.hidden = false
+  reviewPanel.hidden = !show
 }
 
 function clearReview() {
@@ -582,9 +582,11 @@ document.getElementById('review-close')!.addEventListener('click', () => {
   reviewPanel.hidden = true
   focused = null
   updateOverlay()
+  coach.redraw()
 })
 document.getElementById('review-clear')!.addEventListener('click', () => {
   clearReview()
+  coach.redraw()
   status.textContent = idleStatus()
 })
 
@@ -1121,6 +1123,15 @@ const stand: Stand = {
     }
     if (!(await startListening('microphone', countIn, clicks))) throw new Error(status.textContent || "Couldn't start the microphone.")
     autoStop = true
+  },
+  reviewShown: () => !reviewPanel.hidden,
+  showReview(on) {
+    if (on) openReview()
+    else {
+      reviewPanel.hidden = true
+      focused = null
+      updateOverlay()
+    }
   },
   async takeClicks(on) {
     if (!practice) return // still starting: `listen` was told
