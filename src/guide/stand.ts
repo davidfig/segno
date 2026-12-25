@@ -40,7 +40,10 @@ export interface Stand {
   setTempo(bpm: number): void
   tempo(): number
   /** Start listening through the microphone. Call from a tap: browsers want one before the microphone and sound. */
-  listen(options: { countIn: boolean }): Promise<void>
+  /** `clicks`: whether the metronome clicks on after the count-in; left out, as Listen is set to. */
+  listen(options: { countIn: boolean; clicks?: boolean }): Promise<void>
+  /** Turn the metronome's clicks on or off during a take. */
+  takeClicks(on: boolean): Promise<void>
   /**
    * End the take now, or give up starting one; null if nothing was being heard. With `keep` false (or 'if played', when
    * no note was heard) it is dropped: no review, no log.

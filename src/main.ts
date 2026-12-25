@@ -348,7 +348,7 @@ let takeWaiters: ((t: TakeResult) => void)[] = []
 const TURN_AHEAD_SECONDS = 2.5
 
 /** Resolves to whether it is listening: not if that failed, or it was stopped or started again meanwhile. */
-async function startListening(source: Source, countIn?: boolean): Promise<boolean> {
+async function startListening(source: Source, countIn?: boolean, clicks?: boolean): Promise<boolean> {
   if (!timeline.length) return false
   takeStarted = performance.now()
   reachedEnd = null
@@ -372,11 +372,11 @@ async function startListening(source: Source, countIn?: boolean): Promise<boolea
   const session = practice
   const metronome = metronomeUi.metronome
   if (countIn !== undefined) {
-    // the guide or a coach asked: count in a bar and click on through the take (only the count-in if the player chose
-    // that for Listen), or not at all
-    if (countIn && !metronome.running) {
+    // the guide or a coach asked: count in a bar, or not at all. The guide's card says whether it clicks on through the
+    // take (`clicks`); for a coach it does, unless the player chose only the count-in for Listen
+    if (countIn && (clicks !== undefined || !metronome.running)) {
       metronomeForListen = true
-      await metronomeUi.start(1, metronomeUi.listenMode === 'count')
+      await metronomeUi.start(1, clicks === undefined && metronomeUi.listenMode === 'count', clicks === false)
     }
   } else if (source === 'microphone' && !metronome.running && metronomeUi.listenMode !== 'off') {
     metronomeForListen = true
@@ -453,7 +453,7 @@ function showFollowStatus() {
 function stopListening(showReview = true, endedBy: 'end' | 'stop' = 'stop') {
   const session = listener.stop()
   autoStop = false
-  if (metronomeForListen) metronomeUi.stop()
+  if (metronomeForListen || metronomeUi.metronome.quiet) metronomeUi.stop()
   metronomeForListen = false
   countingIn = false
   practice = null
@@ -520,6 +520,11 @@ const metronomeUi = metronomeView(
 )
 refreshMetronome = () => metronomeUi.refresh()
 metronomeUi.metronome.onSchedule = (beat) => listener.click(beat.time)
+// during a take the panel's button mutes and unmutes, so the clicks come back in time; the guide's card says the same
+metronomeUi.onSwitch = (on) => {
+  if (practice && guide.running) guide.clicksSwitched(on)
+}
+metronomeUi.keepBeat = () => !!practice
 metronomeUi.onBeat = (beat) => {
   if (!beat.countIn || !practice) return
   countingIn = true
@@ -1046,7 +1051,7 @@ const stand: Stand = {
       },
       tempo: this.tempo(),
       listening: listener.listening || !!practice,
-      metronome: metronomeUi.metronome.running,
+      metronome: metronomeUi.metronome.active,
       lastTake,
     }
   },
@@ -1105,7 +1110,7 @@ const stand: Stand = {
     const m = metronomeUi.metronome
     return Math.round(m.bpmAt(m.bar))
   },
-  async listen({ countIn }) {
+  async listen({ countIn, clicks }) {
     if (practice || listener.listening) stopListening(false)
     if (!timeline.length) throw new Error('Nothing on the stand to listen to yet.')
     if (import.meta.env.DEV && localStorage.getItem('segno.demoListen')) {
@@ -1114,8 +1119,16 @@ const stand: Stand = {
       autoStop = true
       return
     }
-    if (!(await startListening('microphone', countIn))) throw new Error(status.textContent || "Couldn't start the microphone.")
+    if (!(await startListening('microphone', countIn, clicks))) throw new Error(status.textContent || "Couldn't start the microphone.")
     autoStop = true
+  },
+  async takeClicks(on) {
+    if (!practice) return // still starting: `listen` was told
+    if (metronomeUi.metronome.running) metronomeUi.setQuiet(!on)
+    else if (on) {
+      metronomeForListen = true
+      await metronomeUi.start()
+    }
   },
   stopListening(keep = true) {
     if (!listenButton.classList.contains('on')) return null // (it is on while starting, too)

@@ -5,7 +5,7 @@
  * to be continued from the panel; the player can open anything else at any
  * time. Feedback describes, never grades (Segno's rule).
  */
-import type { Coach, CoachButton } from './coach'
+import type { Coach, CoachButton, CoachCard } from './coach'
 import { addStep, checkIn, daysBetween, exportLog, localDate, allSteps, onLogChange, setCheckIn, type Lips, type Outcome, type StepRecord } from './log'
 import { TRUMPET_COMEBACK, type Block, type BlockId, type DayContext, type Programme, type Step } from './programme'
 import type { Stand, TakeResult } from './stand'
@@ -297,6 +297,17 @@ export function guideView(stand: Stand, coach: Coach, openSettings: () => void) 
   const SKIP: CoachButton = { label: 'Skip', value: 'skip' }
   const STOP: CoachButton = { label: 'Stop the block', value: 'stop' }
 
+  /** Whether the metronome clicks on through a take, after the count-in: the card's switch, off until turned on. */
+  let clicks = false
+  const metronomeSwitch: CoachCard['toggle'] = {
+    label: 'Metronome',
+    on: () => clicks,
+    set: (on) => {
+      clicks = on
+      stand.takeClicks(on).catch(console.error)
+    },
+  }
+
   async function runStep(block: BlockId, step: Step, kicker: string, ask: Coach['show'], stopped: () => boolean): Promise<Outcome | 'stopped' | 'closed'> {
     const started = performance.now()
     const elapsed = () => Math.round((performance.now() - started) / 1000)
@@ -348,6 +359,7 @@ export function guideView(stand: Stand, coach: Coach, openSettings: () => void) 
         text: step.how,
         detail: `♩ = ${tempo} · a bar counted in`,
         buttons: [{ label: 'Start', value: 'start', primary: true }, SKIP, TIRED],
+        toggle: metronomeSwitch,
       })
       if (v === null) return 'closed'
       if (v === 'skip' || v === 'tired') {
@@ -363,7 +375,7 @@ export function guideView(stand: Stand, coach: Coach, openSettings: () => void) 
       takeContext.step = step.id
       const cancel = (cancelStart = () => stand.stopListening(false))
       try {
-        await stand.listen({ countIn: true })
+        await stand.listen({ countIn: true, clicks })
       } catch (err) {
         const again = await ask({ kicker, title: "Couldn't listen", text: err instanceof Error ? err.message : String(err), buttons: [{ label: 'Try again', value: 'again', primary: true }, SKIP, STOP] })
         if (again === null) return 'closed'
@@ -377,6 +389,7 @@ export function guideView(stand: Stand, coach: Coach, openSettings: () => void) 
         if (cancelStart === cancel) cancelStart = null
       }
       if (stopped()) return 'closed' // while the microphone was starting; the start was given up then
+      await stand.takeClicks(clicks) // the switch may have been tapped while it was starting
       const takeEnded = stand.nextTake(6 * 3600_000)
       const answer = ask({
         kicker,
@@ -384,6 +397,7 @@ export function guideView(stand: Stand, coach: Coach, openSettings: () => void) 
         text: 'Listening. Play when the count-in ends; it stops by itself after the last note.',
         detail: `♩ = ${tempo}`,
         buttons: [{ label: 'Stop', value: 'stop', primary: true }, TIRED],
+        toggle: metronomeSwitch,
       })
       const first = await Promise.race([takeEnded.then((t) => ({ t, a: null as string | null })), answer.then((a) => ({ t: null as TakeResult | null, a }))])
       let take = first.t
@@ -444,6 +458,11 @@ export function guideView(stand: Stand, coach: Coach, openSettings: () => void) 
     runBlock: (id: BlockId) => runBlock(id),
     get running() {
       return running
+    },
+    /** The player started or stopped the clicks from the Metronome panel during a take: the card's switch follows. */
+    clicksSwitched(on: boolean) {
+      clicks = on
+      coach.redraw()
     },
     /** The panel's buttons and the plan, for get_today. */
     async plan() {

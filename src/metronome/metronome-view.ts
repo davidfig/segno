@@ -49,6 +49,10 @@ export function metronomeView(onOpen: () => void, startBar: () => number) {
   /** Runs after each beat's light, for the count-in shown in the status line. */
   let onBeat: (beat: Beat) => void = () => {}
   let lightsFor: Meter | null = null
+  /** Told when the panel's button starts or stops the clicks. */
+  let onSwitch: (on: boolean) => void = () => {}
+  /** Whether stopping should only mute it (during a take), so it can come back on the beat. */
+  let keepBeat = () => false
 
   const tempi = (): Record<string, number> => {
     try {
@@ -72,7 +76,7 @@ export function metronomeView(onOpen: () => void, startBar: () => number) {
     const text = `${beatSign(meter)} = ${bpm}`
     bpmOutput.textContent = text
     slider.value = String(bpm)
-    buttonLabel.textContent = metronome.running ? text : 'Metronome'
+    buttonLabel.textContent = metronome.active ? text : 'Metronome'
     const info = metronome.ownMeter ? null : metronome.bars[bar]
     const signature = info ? ` · ${info.signature}` : ''
     where.textContent = metronome.bars.length ? `${metronome.running ? 'Bar' : 'Starts at bar'} ${bar + 1}${signature}` : ''
@@ -175,6 +179,8 @@ export function metronomeView(onOpen: () => void, startBar: () => number) {
   // --- running
 
   metronome.onBeat = (beat) => {
+    if (!metronome.active) return showRunning() // it keeps the beat, unheard
+    if (startButton.textContent !== 'Stop') showRunning() // heard again
     showLights(beat.meter)
     const all = lights.children
     for (let i = 0; i < all.length; i++) all[i].classList.toggle('on', i === beat.inBar)
@@ -188,7 +194,7 @@ export function metronomeView(onOpen: () => void, startBar: () => number) {
   metronome.onStop = () => showRunning()
 
   function showRunning() {
-    const running = metronome.running
+    const running = metronome.active
     startButton.textContent = running ? 'Stop' : 'Start'
     startButton.classList.toggle('on', running)
     button.classList.toggle('running', running)
@@ -200,10 +206,10 @@ export function metronomeView(onOpen: () => void, startBar: () => number) {
     show()
   }
 
-  async function start(countIn = 0, countInOnly = false) {
+  async function start(countIn = 0, countInOnly = false, quiet = false) {
     metronome.stop()
     placeStart()
-    await metronome.start({ countIn, countInOnly })
+    await metronome.start({ countIn, countInOnly, quiet })
     showRunning()
   }
 
@@ -212,7 +218,20 @@ export function metronomeView(onOpen: () => void, startBar: () => number) {
     showRunning()
   }
 
-  startButton.addEventListener('click', () => (metronome.running ? stop() : start().catch(console.error)))
+  /** Heard after the count-in or not, while it runs. */
+  function setQuiet(quiet: boolean) {
+    metronome.quiet = quiet
+    showRunning()
+  }
+
+  startButton.addEventListener('click', () => {
+    const on = !metronome.active
+    if (on && metronome.running) setQuiet(false)
+    else if (on) start().catch(console.error)
+    else if (keepBeat() && !metronome.countingIn) setQuiet(true)
+    else stop()
+    onSwitch(on)
+  })
 
   // --- the panel
 
@@ -240,8 +259,15 @@ export function metronomeView(onOpen: () => void, startBar: () => number) {
     close,
     start,
     stop,
+    setQuiet,
     set onBeat(fn: (beat: Beat) => void) {
       onBeat = fn
+    },
+    set onSwitch(fn: (on: boolean) => void) {
+      onSwitch = fn
+    },
+    set keepBeat(fn: () => boolean) {
+      keepBeat = fn
     },
     /** Set the tempo (as the panel's −/+ do): kept for this piece. */
     setTempo(bpm: number) {

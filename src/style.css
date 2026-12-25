@@ -1606,6 +1606,12 @@ segno-select[hidden] {
   color: #fff;
 }
 
+#coach button.toggle.on {
+  border-color: #2f8f8a;
+  background: rgba(47, 143, 138, 0.12);
+  color: #1f6f6a;
+}
+
 /* --- remote control, in Settings */
 
 .remote-setting {

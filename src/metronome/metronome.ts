@@ -154,6 +154,8 @@ export class Metronome {
   /** Clicks you hear; off, the beat is only shown. */
   sound = true
   volume = 0.8
+  /** Only the count-in is heard: after it the beats are kept, unheard, so that turning it off again clicks on in time. */
+  quiet = false
   /** Every beat as it is booked, ahead of time: for the listener, which needs to know about each click. */
   onSchedule: (beat: Beat) => void = () => {}
   /** Every beat as it sounds (near enough: on the next animation frame after), for a light that pulses with it. */
@@ -178,6 +180,16 @@ export class Metronome {
 
   get running() {
     return this.context !== null
+  }
+
+  /** Running and heard (or shown): not while it only keeps the beat after a quiet count-in. */
+  get active() {
+    return this.running && !(this.quiet && !this.countingIn)
+  }
+
+  /** Running, and still before the first beat after the count-in (if any) has sounded. */
+  get countingIn() {
+    return this.running && (!this.last || this.last.countIn)
   }
 
   /** Whether the bars come from the score. */
@@ -241,10 +253,11 @@ export class Metronome {
 
   /**
    * Start clicking at the start bar, `countIn` bars first, on the audio clock the listener shares (`sharedAudio`); with
-   * `countInOnly`, stop after them.
+   * `countInOnly`, stop after them; with `quiet`, keep the beat after them without a sound.
    */
-  async start(options: { countIn?: number; countInOnly?: boolean } = {}) {
+  async start(options: { countIn?: number; countInOnly?: boolean; quiet?: boolean } = {}) {
     this.stop()
+    this.quiet = !!options.quiet
     const context = sharedAudio()
     this.context = context
     const turn = this.turn
@@ -285,6 +298,7 @@ export class Metronome {
 
   stop() {
     this.turn++
+    this.quiet = false
     clearInterval(this.timer)
     cancelAnimationFrame(this.raf)
     this.gain?.disconnect()
@@ -387,7 +401,7 @@ export class Metronome {
     while (this.next && this.next.time < context.currentTime + LOOKAHEAD) {
       const next = this.next
       const beat = this.beatAt(next)
-      if (this.sound) {
+      if (this.sound && (beat.countIn || !this.quiet)) {
         const node = context.createBufferSource()
         node.buffer = beat.inBar === 0 ? this.buffers.accent : this.buffers.plain
         node.connect(this.gain)

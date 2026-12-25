@@ -19,6 +19,8 @@ export interface CoachCard {
   /** A second, quieter line: the tempo, the review. */
   detail?: string
   buttons?: CoachButton[]
+  /** A switch beside the buttons: tapping it doesn't answer the card. */
+  toggle?: { label: string; on: () => boolean; set: (on: boolean) => void }
   /** A countdown, seconds; when it reaches 0 the card answers `countdownValue`. */
   countdown?: number
   countdownValue?: string
@@ -43,6 +45,8 @@ export function coachCard() {
   document.body.append(card)
 
   let showing: Showing | null = null
+  /** Draws the card's switch as it is now. */
+  let redraw = () => {}
   /** Told when the player closes the card. */
   let onDismiss: () => void = () => {}
   /** Answers given while nobody was waiting for them (a remote coach asks again with wait_for_answer). */
@@ -65,6 +69,7 @@ export function coachCard() {
   function show(c: CoachCard): Promise<string | null> {
     settle(null)
     lastAnswer = null
+    redraw = () => {}
     const close = document.createElement('button')
     close.type = 'button'
     close.className = 'close'
@@ -90,9 +95,9 @@ export function coachCard() {
     const says = el('div', 'says')
     says.append(...parts)
     const all = [says]
-    if (c.buttons?.length) {
+    if (c.buttons?.length || c.toggle) {
       const row = el('div', 'buttons')
-      for (const b of c.buttons) {
+      for (const b of c.buttons ?? []) {
         const button = document.createElement('button')
         button.type = 'button'
         button.textContent = b.label
@@ -101,6 +106,23 @@ export function coachCard() {
           button.blur()
           if (showing && card.contains(button)) settle(b.value)
         })
+        row.append(button)
+      }
+      const t = c.toggle
+      if (t) {
+        const button = document.createElement('button')
+        button.type = 'button'
+        const draw = () => {
+          button.className = t.on() ? 'toggle on' : 'toggle'
+          button.textContent = `${t.label} ${t.on() ? 'on' : 'off'}`
+        }
+        button.addEventListener('click', () => {
+          button.blur()
+          t.set(!t.on())
+          draw()
+        })
+        draw()
+        redraw = draw
         row.append(button)
       }
       all.push(row)
@@ -165,6 +187,8 @@ export function coachCard() {
     show,
     hide,
     nextAnswer,
+    /** The card's switch was changed elsewhere. */
+    redraw: () => redraw(),
     set onDismiss(fn: () => void) {
       onDismiss = fn
     },
