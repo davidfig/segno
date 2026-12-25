@@ -24,6 +24,7 @@ import { publicView } from './library/public-view'
 import { catalogue, fold, search } from './library/public-library'
 import { describeExcerpt, excerpt, sectionsOf, type Excerpt } from './library/excerpt'
 import { coachCard } from './guide/coach'
+import { cardPlacer } from './view/card-place'
 import { guideView, logTake } from './guide/guide'
 import type { Target } from './guide/programme'
 import type { Stand, TakeResult } from './guide/stand'
@@ -88,6 +89,7 @@ function frame(now: number) {
   if (updatePageFade(dt)) dirty = true
   if (renderer.resize()) {
     camera.resize(stage.clientWidth, stage.clientHeight)
+    cardPlace.resized()
   }
   if (practice) {
     turnAhead()
@@ -345,8 +347,9 @@ let takeWaiters: ((t: TakeResult) => void)[] = []
 
 const TURN_AHEAD_SECONDS = 2.5
 
-async function startListening(source: Source, countIn?: boolean) {
-  if (!timeline.length) return
+/** Resolves to whether it is listening: not if that failed, or it was stopped or started again meanwhile. */
+async function startListening(source: Source, countIn?: boolean): Promise<boolean> {
+  if (!timeline.length) return false
   takeStarted = performance.now()
   reachedEnd = null
   tuner.close()
@@ -361,11 +364,12 @@ async function startListening(source: Source, countIn?: boolean) {
     // on the metronome's audio clock, so each click can be told apart from the playing
     practice = await listener.start(timeline, source, sharedAudio())
   } catch (err) {
-    if (err instanceof DOMException && err.name === 'AbortError') return // stopped, or started again, meanwhile
+    if (err instanceof DOMException && err.name === 'AbortError') return false // stopped, or started again, meanwhile
     stopListening(false)
     status.textContent = captureProblem(err)
-    return
+    return false
   }
+  const session = practice
   const metronome = metronomeUi.metronome
   if (countIn !== undefined) {
     // the guide or a coach asked: count in a bar and click on through the take (only the count-in if the player chose
@@ -378,6 +382,7 @@ async function startListening(source: Source, countIn?: boolean) {
     metronomeForListen = true
     await metronomeUi.start(1, metronomeUi.listenMode === 'count')
   }
+  if (practice !== session) return false // stopped while the metronome was starting
   // the tempo the player is keeping to, until the follower has heard enough to say
   if (metronome.running) practice.follower.secondsPerQuarter = metronome.beatSeconds / metronome.meterAt(metronome.bar).beatQuarters
   practice.follower.hint = () => {
@@ -397,10 +402,12 @@ async function startListening(source: Source, countIn?: boolean) {
     // act on the moment the player reaches another page, never continuously, so a turn by hand isn't fought
     if (page >= 0 && page !== followPage) {
       followPage = page
-      if (camera.fitted && !camera.isCurrent(page)) camera.showPage(page)
+      if (camera.isCurrent(page)) camera.reading = page
+      else if (camera.fitted) camera.showPage(page)
     }
     updateOverlay()
   }
+  return true
 }
 
 /** Turn ahead when the player is on the spread's last page and its end is a couple of seconds away. */
@@ -961,6 +968,7 @@ async function show(xml: string) {
       camera.resize(stage.clientWidth, stage.clientHeight)
       camera.setPages([...next.pages])
     }
+    cardPlace.pages(next, last)
     updateOverlay()
     lastShown = performance.now()
   }
@@ -1106,14 +1114,13 @@ const stand: Stand = {
       autoStop = true
       return
     }
-    await startListening('microphone', countIn)
-    if (!practice) throw new Error(status.textContent || "Couldn't start the microphone.")
+    if (!(await startListening('microphone', countIn))) throw new Error(status.textContent || "Couldn't start the microphone.")
     autoStop = true
   },
-  stopListening() {
-    if (!practice && !listener.listening) return null
+  stopListening(keep = true) {
+    if (!listenButton.classList.contains('on')) return null // (it is on while starting, too)
     const before = lastTake
-    stopListening(true, 'stop')
+    stopListening(keep === 'if played' ? !!listener.session?.played : keep, 'stop')
     return lastTake !== before ? lastTake : null
   },
   nextTake(timeoutMs) {
@@ -1139,6 +1146,7 @@ const stand: Stand = {
 }
 
 const coach = coachCard()
+const cardPlace = cardPlacer(coach.element, camera)
 const guide = guideView(stand, coach, () => {
   libraryPanel.hidden = true
   settingsPanel.hidden = false

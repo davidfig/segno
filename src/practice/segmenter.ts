@@ -294,6 +294,11 @@ export class Segmenter {
     return prev.flux >= ONSET_FLUX && prev.flux >= ONSET_OVER_TYPICAL * typical ? prev.time : null
   }
 
+  /** Whether a note is sounding now. */
+  get sounding(): boolean {
+    return this.current !== null
+  }
+
   /** End the note still sounding, at `time`. */
   flush(time: number): NoteEvent[] {
     const out: NoteEvent[] = []

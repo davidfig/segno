@@ -1,0 +1,101 @@
+/**
+ * Where the coach card goes, so the music keeps its size and nothing sits on it: in the first of these places that
+ * leaves the pages as large as they are without the card.
+ *
+ * - `side`: a column on the left, with the pages moved over into the room beside it (most landscape screens).
+ * - `paper`: over the blank paper below the last line, for a study that ends partway down its page.
+ * - `top`: above the pages (a phone held upright, where the page's width sets its size).
+ *
+ * Where none of them does (a full page on an upright tablet), the one that leaves the pages largest.
+ */
+import type { Scene } from '../layout/scene'
+import type { Camera, Insets } from './camera'
+
+type Dock = 'side' | 'paper' | 'top'
+const DOCKS: Dock[] = ['side', 'paper', 'top']
+const NONE: Insets = { top: 0, left: 0 }
+const SAME = 0.99 // pages this near their size without the card count as kept
+const GROWS = 32 // CSS px a later card may be taller by: blank paper is chosen only with that to spare
+const GAP = 12 // CSS px between the card and the music, at least
+const TEXT_BELOW = 1200 // world units under the lowest line in which text (a fingering, a direction) is still the music's
+
+/** The lowest the music reaches on any page, in world units; page numbers and the copyright line don't count. */
+export function musicBottom(scene: Scene): number {
+  let bottom = -Infinity
+  for (const m of scene.measures) bottom = Math.max(bottom, m.y1)
+  for (const f of scene.fills) bottom = Math.max(bottom, f.bbox[3])
+  for (const { glyph, matrix } of scene.instances) {
+    const [, y0, , y1] = scene.glyphs[glyph].bbox
+    bottom = Math.max(bottom, matrix[5] + Math.max(matrix[3] * y0, matrix[3] * y1))
+  }
+  for (const l of scene.lines) bottom = Math.max(bottom, Math.max(l.y0, l.y1) + l.width / 2)
+  for (const d of scene.dots) bottom = Math.max(bottom, d.cy + d.ry)
+  const near = bottom + TEXT_BELOW
+  for (const t of scene.texts) if (t.y <= near) bottom = Math.max(bottom, t.y)
+  return bottom
+}
+
+export function cardPlacer(card: HTMLElement, camera: Camera) {
+  /** How low the music goes, or null while pages are still coming. */
+  let lowest: number | null = null
+  let dock: Dock | null = null
+  /** Room kept above the pages: the tallest card since it came up, so the music doesn't move as the player starts. */
+  let covered = 0
+  /** The tallest card since it came up, for the same reason: on blank paper it must have room for that one. */
+  let tallest = 0
+  let sizedFor = ''
+
+  function tryDock(d: Dock): { insets: Insets; ratio: number } {
+    card.dataset.dock = d
+    const r = card.getBoundingClientRect()
+    const alone = camera.fit(NONE)
+    if (d === 'paper') {
+      tallest = Math.max(tallest, r.height)
+      const top = r.bottom - tallest - (dock === 'paper' ? 0 : GROWS)
+      const clear = lowest !== null && lowest * alone.scale + alone.y + GAP <= top
+      return { insets: NONE, ratio: clear ? 1 : 0 }
+    }
+    const insets = d === 'side' ? { top: 0, left: Math.ceil(r.right) - GAP } : { top: Math.max(covered, Math.ceil(r.bottom)), left: 0 }
+    return { insets, ratio: camera.fit(insets).scale / alone.scale }
+  }
+
+  function place(animate = true) {
+    if (card.hidden) {
+      dock = null
+      covered = tallest = 0
+      camera.setInsets(NONE, animate)
+      return
+    }
+    const size = `${camera.width}×${camera.height}`
+    if (size !== sizedFor) {
+      dock = null
+      covered = tallest = 0
+    }
+    sizedFor = size
+    // where it already is, if that still does; else the first place that does; else the one that shrinks the pages least
+    const order = dock ? [dock, ...DOCKS.filter((d) => d !== dock)] : DOCKS
+    let best: { d: Dock; insets: Insets; ratio: number } | null = null
+    for (const d of order) {
+      const t = tryDock(d)
+      if (!best || t.ratio > best.ratio + 0.01) best = { d, ...t }
+      if (t.ratio >= SAME) break
+    }
+    dock = best!.d
+    card.dataset.dock = dock
+    covered = dock === 'top' ? best!.insets.top : 0
+    camera.setInsets(best!.insets, animate)
+  }
+
+  // the card came, went, or says something longer or shorter
+  new ResizeObserver(() => place()).observe(card)
+
+  return {
+    /** The view has a new size, and the camera knows it. */
+    resized: () => place(false),
+    /** Pages went on the stand; `complete` once they are all there. */
+    pages(scene: Scene, complete: boolean) {
+      lowest = complete ? musicBottom(scene) : null
+      place(false)
+    },
+  }
+}

@@ -1306,7 +1306,7 @@ segno-select[hidden] {
 
 #excerpt[hidden],
 #practice[hidden],
-#coach[hidden],
+#coach[hidden][hidden],
 .remote-how[hidden] {
   display: none;
 }
@@ -1488,20 +1488,72 @@ segno-select[hidden] {
   padding: 6px 14px 0;
 }
 
+/* view/card-place.ts sets data-dock: the place where the card leaves the music its size */
 #coach {
   position: fixed;
   top: 52px;
   left: 50%;
   transform: translateX(-50%);
-  width: 380px;
+  box-sizing: border-box;
+  width: 410px;
   max-width: calc(100vw - 24px);
-  padding: 12px 14px;
+  max-height: calc(100vh - 108px);
+  overflow-y: auto;
+  padding: 12px 44px 12px 14px;
   border-radius: 10px;
   background: rgba(250, 248, 244, 0.98);
   box-shadow: 0 6px 24px rgba(40, 30, 15, 0.22);
   color: #2a251f;
   font-size: 13px;
   z-index: 3;
+}
+
+#coach[data-dock="side"] {
+  left: 12px;
+  transform: none;
+  width: 260px;
+}
+
+#coach[data-dock="paper"] {
+  top: auto;
+  bottom: 56px;
+}
+
+#coach .close {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: 20px;
+  line-height: 1;
+  color: #6b6256;
+}
+
+/* above or below the music, a wide screen has the buttons beside the words: a shallower card */
+@media (min-width: 700px) {
+  #coach:not([data-dock="side"]) {
+    display: flex;
+    align-items: center;
+    gap: 20px;
+    width: 740px;
+  }
+
+  #coach:not([data-dock="side"]) .says {
+    flex: 1;
+  }
+
+  #coach:not([data-dock="side"]) .says > :last-child {
+    margin-bottom: 0;
+  }
+
+  #coach:not([data-dock="side"]) .buttons {
+    max-width: 50%;
+    justify-content: flex-end;
+  }
 }
 
 #coach .kicker {

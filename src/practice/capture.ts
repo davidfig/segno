@@ -11,6 +11,8 @@ export type Source = 'microphone' | ((context: AudioContext) => AudioNode)
 
 export class Capture {
   private context: AudioContext | null = null
+  /** Counts starts and stops, so a start can tell it was overtaken (a shared context is the same one each time). */
+  private turn = 0
   private stream: MediaStream | null = null
   private node: AudioWorkletNode | null = null
   private input: AudioNode | null = null
@@ -40,8 +42,9 @@ export class Capture {
     const context = shared ?? new AudioContext({ latencyHint: 'interactive' })
     this.ownContext = !shared
     this.context = context
+    const turn = this.turn
     const checkCurrent = () => {
-      if (this.context !== context) throw new DOMException('Stopped while starting', 'AbortError')
+      if (this.turn !== turn) throw new DOMException('Stopped while starting', 'AbortError')
     }
     try {
       await context.resume()
@@ -53,7 +56,7 @@ export class Capture {
         const stream = await navigator.mediaDevices.getUserMedia({
           audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 },
         })
-        if (this.context !== context) for (const track of stream.getTracks()) track.stop()
+        if (this.turn !== turn) for (const track of stream.getTracks()) track.stop()
         checkCurrent()
         this.stream = stream
         input = context.createMediaStreamSource(stream)
@@ -70,7 +73,7 @@ export class Capture {
         processorOptions: { factor },
       })
       node.port.onmessage = (e: MessageEvent<Float32Array | { start: number }>) => {
-        if (this.context !== context) return
+        if (this.turn !== turn) return
         if (e.data instanceof Float32Array) receive(e.data)
         else this.startTime = e.data.start
       }
@@ -82,7 +85,7 @@ export class Capture {
       this.input = input
       this.node = node
     } catch (err) {
-      if (this.context !== context) {
+      if (this.turn !== turn) {
         if (!shared) context.close().catch(() => {})
         throw new DOMException('Stopped while starting', 'AbortError')
       }
@@ -92,6 +95,7 @@ export class Capture {
   }
 
   stop() {
+    this.turn++
     this.node?.port.close()
     this.node?.disconnect()
     this.node = null

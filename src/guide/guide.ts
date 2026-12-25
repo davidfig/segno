@@ -1,7 +1,8 @@
 /**
  * Guided practice: the Practice panel (today's blocks, the lip check-in, the days played) and the step runner, which
  * takes a block one step at a time on the coach card: open the step on the stand at its tempo, listen, say what the
- * review heard, time the rest, and log it. Every step has Skip and I'm tired; the player can open anything else at any
+ * review heard, time the rest, and log it. Every step has Skip and I'm tired, and closing its card (×) stops the block,
+ * to be continued from the panel; the player can open anything else at any
  * time. Feedback describes, never grades (Segno's rule).
  */
 import type { Coach, CoachButton } from './coach'
@@ -76,8 +77,23 @@ export function guideView(stand: Stand, coach: Coach, openSettings: () => void) 
   panel.setAttribute('aria-label', 'Practice')
   document.body.append(panel)
   let running: BlockId | null = null
-  /** Set to stop the block being run (another started, or the player stopped it). */
-  let stopRun = false
+  /** Which run of a block is the current one: another block starting, or the player closing the card, ends the last. */
+  let currentRun = 0
+  /** While the current run's microphone is starting (the browser may be asking): gives that up. */
+  let cancelStart: (() => void) | null = null
+  const ownTakes = () => {
+    takeContext.source = 'own'
+    takeContext.block = takeContext.step = undefined
+  }
+  // closing the card stops the block, also while a score is opening or the browser asks for the microphone
+  coach.onDismiss = () => {
+    if (!running) return
+    currentRun++
+    cancelStart?.()
+    cancelStart = null
+    running = null
+    ownTakes()
+  }
 
   const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', text = '') => {
     const e = document.createElement(tag)
@@ -210,19 +226,24 @@ export function guideView(stand: Stand, coach: Coach, openSettings: () => void) 
   // --- running a block
 
   async function runBlock(id: BlockId, again = false) {
+    const run = ++currentRun
+    const stopped = () => run !== currentRun
+    /** The run's own cards: none once it has been stopped. */
+    const ask: Coach['show'] = (card) => (stopped() ? Promise.resolve(null) : coach.show(card))
     if (running) {
-      stopRun = true
+      cancelStart?.()
       coach.hide()
       await new Promise((r) => setTimeout(r, 50))
+      if (stopped()) return
     }
-    stopRun = false
     running = id
     setOpen(false)
     try {
       const lips = await askLips()
-      if (!lips || stopRun) return
+      if (!lips || stopped()) return
       if (lips === 'sore' && id !== 'A') {
-        const go = await coach.show({ kicker: `Block ${id}`, title: 'Sore lips', text: LIPS_ADVICE.sore, buttons: [{ label: 'Play anyway', value: 'go' }, { label: 'Not today', value: 'no', primary: true }] })
+        const go = await ask({ kicker: `Block ${id}`, title: 'Sore lips', text: LIPS_ADVICE.sore, buttons: [{ label: 'Play anyway', value: 'go' }, { label: 'Not today', value: 'no', primary: true }] })
+        if (go === null) return
         if (go !== 'go') return coach.hide()
       }
       const t = await today()
@@ -230,9 +251,10 @@ export function guideView(stand: Stand, coach: Coach, openSettings: () => void) 
       const steps = again ? block.steps : block.steps.filter((s) => !t.done.has(`${id}:${s.id}`))
       let ended: 'done' | 'tired' | 'stopped' = 'done'
       for (const [i, step] of steps.entries()) {
-        if (stopRun) return
+        if (stopped()) return
         const kicker = `Block ${id} · ${block.title} · ${block.steps.indexOf(step) + 1} of ${block.steps.length}`
-        const outcome = await runStep(id, step, kicker)
+        const outcome = await runStep(id, step, kicker, ask, stopped)
+        if (outcome === 'closed') return // its card was closed, or replaced: nothing more to say
         if (outcome === 'stopped') {
           ended = 'stopped'
           break
@@ -243,10 +265,10 @@ export function guideView(stand: Stand, coach: Coach, openSettings: () => void) 
         }
         if (i === steps.length - 1) break
       }
-      if (stopRun) return
+      if (stopped()) return
       const nextBlock = t.blocks[t.blocks.findIndex((b) => b.id === id) + 1]
       const later = new Date(Date.now() + 60 * 60_000).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
-      await coach.show({
+      const over = await ask({
         kicker: `Block ${id} · ${block.title}`,
         title: ended === 'tired' ? 'Stopped: tired' : ended === 'stopped' ? 'Stopped' : 'Block done',
         text:
@@ -257,11 +279,12 @@ export function guideView(stand: Stand, coach: Coach, openSettings: () => void) 
               : 'That was the last block today. Lips flap, horn away.',
         buttons: [{ label: 'Close', value: 'close', primary: true }],
       })
-      coach.hide()
+      if (over !== null) coach.hide()
     } finally {
-      takeContext.source = 'own'
-      takeContext.block = takeContext.step = undefined
-      if (running === id) running = null
+      if (!stopped()) {
+        ownTakes()
+        running = null
+      }
       if (!panel.hidden) render().catch(console.error)
     }
   }
@@ -274,12 +297,12 @@ export function guideView(stand: Stand, coach: Coach, openSettings: () => void) 
   const SKIP: CoachButton = { label: 'Skip', value: 'skip' }
   const STOP: CoachButton = { label: 'Stop the block', value: 'stop' }
 
-  async function runStep(block: BlockId, step: Step, kicker: string): Promise<Outcome | 'stopped'> {
+  async function runStep(block: BlockId, step: Step, kicker: string, ask: Coach['show'], stopped: () => boolean): Promise<Outcome | 'stopped' | 'closed'> {
     const started = performance.now()
     const elapsed = () => Math.round((performance.now() - started) / 1000)
 
     if (step.mode !== 'play' || !step.target) {
-      const v = await coach.show({
+      const v = await ask({
         kicker,
         title: step.title,
         text: step.how,
@@ -287,7 +310,7 @@ export function guideView(stand: Stand, coach: Coach, openSettings: () => void) 
         countdownValue: 'done',
         buttons: [{ label: 'Done', value: 'done', primary: true }, SKIP, TIRED],
       })
-      if (v === null) return 'stopped'
+      if (v === null) return 'closed'
       const outcome: Outcome = v === 'skip' ? 'skipped' : v === 'tired' ? 'tired' : 'done'
       await logStep(block, step, outcome, elapsed())
       return outcome
@@ -300,12 +323,13 @@ export function guideView(stand: Stand, coach: Coach, openSettings: () => void) 
         await stand.open(step.target)
         break
       } catch (err) {
-        const v = await coach.show({
+        const v = await ask({
           kicker,
           title: step.title,
           text: err instanceof Error ? err.message : String(err),
           buttons: [{ label: 'Try again', value: 'again' }, { ...SKIP, primary: true }, STOP],
         })
+        if (v === null) return 'closed'
         if (v === 'again') continue
         if (v === 'skip') {
           await logStep(block, step, 'skipped')
@@ -314,17 +338,18 @@ export function guideView(stand: Stand, coach: Coach, openSettings: () => void) 
         return 'stopped'
       }
     }
+    if (stopped()) return 'closed'
     stand.setTempo(tempo)
 
     for (;;) {
-      const v = await coach.show({
+      const v = await ask({
         kicker,
         title: step.title,
         text: step.how,
         detail: `♩ = ${tempo} · a bar counted in`,
         buttons: [{ label: 'Start', value: 'start', primary: true }, SKIP, TIRED],
       })
-      if (v === null) return 'stopped'
+      if (v === null) return 'closed'
       if (v === 'skip' || v === 'tired') {
         const outcome: Outcome = v === 'skip' ? 'skipped' : 'tired'
         await logStep(block, step, outcome)
@@ -332,22 +357,28 @@ export function guideView(stand: Stand, coach: Coach, openSettings: () => void) 
       }
 
       // listen until the take ends on its own, or the player stops it
+      if (stopped()) return 'closed'
       takeContext.source = 'guide'
       takeContext.block = block
       takeContext.step = step.id
+      const cancel = (cancelStart = () => stand.stopListening(false))
       try {
         await stand.listen({ countIn: true })
       } catch (err) {
-        const again = await coach.show({ kicker, title: "Couldn't listen", text: err instanceof Error ? err.message : String(err), buttons: [{ label: 'Try again', value: 'again', primary: true }, SKIP, STOP] })
+        const again = await ask({ kicker, title: "Couldn't listen", text: err instanceof Error ? err.message : String(err), buttons: [{ label: 'Try again', value: 'again', primary: true }, SKIP, STOP] })
+        if (again === null) return 'closed'
         if (again === 'again') continue
         if (again === 'skip') {
           await logStep(block, step, 'skipped')
           return 'skipped'
         }
         return 'stopped'
+      } finally {
+        if (cancelStart === cancel) cancelStart = null
       }
+      if (stopped()) return 'closed' // while the microphone was starting; the start was given up then
       const takeEnded = stand.nextTake(6 * 3600_000)
-      const answer = coach.show({
+      const answer = ask({
         kicker,
         title: step.title,
         text: 'Listening. Play when the count-in ends; it stops by itself after the last note.',
@@ -358,8 +389,10 @@ export function guideView(stand: Stand, coach: Coach, openSettings: () => void) 
       let take = first.t
       if (!take) {
         if (first.a === null) {
-          stand.stopListening()
-          return 'stopped'
+          // the card was closed mid-take: keep the take as the player's own, so the step isn't ticked off
+          ownTakes()
+          stand.stopListening('if played')
+          return 'closed'
         }
         take = stand.stopListening() ?? (await Promise.race([takeEnded, new Promise<null>((r) => setTimeout(() => r(null), 500))]))
         if (first.a === 'tired') return 'tired'
@@ -370,7 +403,7 @@ export function guideView(stand: Stand, coach: Coach, openSettings: () => void) 
         ? `${take.places.length} ${take.places.length === 1 ? 'bar' : 'bars'} to look at: ${take.places.map((p) => p.bar).join(', ')}.`
         : 'Nothing stood out.'
       const kept = take.tempoKept ? `♩ ≈ ${take.tempoKept} (set ${take.tempoSet})` : `set ♩ = ${take.tempoSet}`
-      const after = await coach.show({
+      const after = await ask({
         kicker,
         title: step.title,
         text: `${take.summary}. ${places}`,
@@ -382,7 +415,7 @@ export function guideView(stand: Stand, coach: Coach, openSettings: () => void) 
           TIRED,
         ],
       })
-      if (after === null) return 'stopped'
+      if (after === null) return 'closed'
       if (after === 'tired') return 'tired'
       if (after === 'again') continue
       if (after === 'slower') {
@@ -392,7 +425,7 @@ export function guideView(stand: Stand, coach: Coach, openSettings: () => void) 
       }
       // rest about as long as the sound lasted: lips recover while the horn is down
       const rest = Math.max(10, Math.min(120, Math.round(take.voicedSeconds)))
-      const r = await coach.show({
+      const r = await ask({
         kicker,
         title: 'Rest',
         text: 'Horn off the lips, as long as you played.',
@@ -400,7 +433,7 @@ export function guideView(stand: Stand, coach: Coach, openSettings: () => void) 
         countdownValue: 'done',
         buttons: [{ label: 'Skip rest', value: 'done' }],
       })
-      if (r === null) return 'stopped'
+      if (r === null) return 'closed'
       return 'done'
     }
   }

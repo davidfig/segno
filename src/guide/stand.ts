@@ -41,8 +41,11 @@ export interface Stand {
   tempo(): number
   /** Start listening through the microphone. Call from a tap: browsers want one before the microphone and sound. */
   listen(options: { countIn: boolean }): Promise<void>
-  /** End the take now; null if nothing was being heard. */
-  stopListening(): TakeResult | null
+  /**
+   * End the take now, or give up starting one; null if nothing was being heard. With `keep` false (or 'if played', when
+   * no note was heard) it is dropped: no review, no log.
+   */
+  stopListening(keep?: boolean | 'if played'): TakeResult | null
   /** The next take to end, or null on timeout. */
   nextTake(timeoutMs: number): Promise<TakeResult | null>
   metronome(on: boolean): Promise<void>

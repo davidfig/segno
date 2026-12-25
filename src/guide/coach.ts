@@ -1,7 +1,8 @@
 /**
  * The coach card: one small card at the top of the stand that the guide and a remote coach use to say what's next,
  * ask a question with buttons, or count down a rest. One at a time: showing another replaces it, and the one replaced
- * answers null.
+ * answers null. Its × closes it, which also answers null (a remote coach waiting for an answer gets `closed`). The
+ * stand finds it a place off the music (`view/card-place.ts`), as long as the player hasn't zoomed in.
  */
 
 export interface CoachButton {
@@ -21,9 +22,15 @@ export interface CoachCard {
   /** A countdown, seconds; when it reaches 0 the card answers `countdownValue`. */
   countdown?: number
   countdownValue?: string
+  /** The player closed it with its × (not run when another card replaces it). */
+  onClose?: () => void
 }
 
+/** What `nextAnswer` gives when the player closed the card with its ×. */
+const CLOSED = 'closed'
+
 interface Showing {
+  onClose?: () => void
   resolve: (value: string | null) => void
   timer: number | null
 }
@@ -34,7 +41,10 @@ export function coachCard() {
   card.hidden = true
   card.setAttribute('aria-live', 'polite')
   document.body.append(card)
+
   let showing: Showing | null = null
+  /** Told when the player closes the card. */
+  let onDismiss: () => void = () => {}
   /** Answers given while nobody was waiting for them (a remote coach asks again with wait_for_answer). */
   let lastAnswer: string | null = null
   let answerWaiters: ((v: string | null) => void)[] = []
@@ -55,6 +65,12 @@ export function coachCard() {
   function show(c: CoachCard): Promise<string | null> {
     settle(null)
     lastAnswer = null
+    const close = document.createElement('button')
+    close.type = 'button'
+    close.className = 'close'
+    close.textContent = '×'
+    close.setAttribute('aria-label', 'Close')
+    close.addEventListener('click', dismiss)
     const parts: HTMLElement[] = []
     const el = (tag: string, cls: string, text?: string) => {
       const e = document.createElement(tag)
@@ -71,6 +87,9 @@ export function coachCard() {
       parts.push(clock)
     }
     if (c.detail) parts.push(el('p', 'detail', c.detail))
+    const says = el('div', 'says')
+    says.append(...parts)
+    const all = [says]
     if (c.buttons?.length) {
       const row = el('div', 'buttons')
       for (const b of c.buttons) {
@@ -84,12 +103,12 @@ export function coachCard() {
         })
         row.append(button)
       }
-      parts.push(row)
+      all.push(row)
     }
-    card.replaceChildren(...parts)
+    card.replaceChildren(...all, close)
     card.hidden = false
     return new Promise((resolve) => {
-      const s: Showing = { resolve, timer: null }
+      const s: Showing = { resolve, timer: null, onClose: c.onClose }
       showing = s
       if (c.countdown !== undefined && clock) {
         const end = performance.now() + c.countdown * 1000
@@ -107,6 +126,18 @@ export function coachCard() {
   function hide() {
     settle(null)
     card.hidden = true
+  }
+
+  /** The player closed the card: whoever showed it gets null, as if hidden, but a coach waiting for an answer is told. */
+  function dismiss() {
+    const closed = showing?.onClose
+    onDismiss()
+    hide()
+    closed?.()
+    lastAnswer = CLOSED
+    const waiting = answerWaiters
+    answerWaiters = []
+    for (const w of waiting) w(CLOSED)
   }
 
   /** The next button tapped on whatever card is showing, or null on timeout. A tap already made answers at once. */
@@ -134,12 +165,17 @@ export function coachCard() {
     show,
     hide,
     nextAnswer,
+    set onDismiss(fn: () => void) {
+      onDismiss = fn
+    },
+    /** The card itself, for placing it (view/card-place.ts). */
+    element: card,
     get visible() {
       return !card.hidden
     },
     /** What the card says now, for a remote coach's get_state. */
     get text(): string | null {
-      return card.hidden ? null : card.innerText.replace(/\s+\n/g, '\n').trim()
+      return card.hidden ? null : card.innerText.replace(/\n*×\s*$/, '').replace(/\s+\n/g, '\n').trim()
     },
   }
 }

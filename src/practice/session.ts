@@ -45,6 +45,11 @@ export class PracticeSession {
     }
   }
 
+  /** Whether anything has been played: a note heard, or the first one still sounding. */
+  get played(): boolean {
+    return this.notes.length > 0 || this.segmenter.sounding
+  }
+
   /** End the take and review it. */
   finish(): Review {
     for (const { type, note } of this.segmenter.flush(this.now)) if (type === 'end') this.notes.push(note)

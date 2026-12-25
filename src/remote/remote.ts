@@ -200,7 +200,7 @@ export function remoteControl(deps: RemoteDeps) {
           tap.then((v) => (v === 'start' ? startTake(countIn) : undefined)).catch(console.error)
           return "Waiting for the player to tap Start. Call wait_for_take; it reports 'not started' until they do."
         }
-        if (answer !== 'start') return `The player chose not to play now (${answer ?? 'the message was replaced'}).`
+        if (answer !== 'start') return `The player chose not to play now (${answer ?? 'the message was closed or replaced'}).`
         await startTake(countIn)
         return 'Listening. The take ends by itself after the last note; call wait_for_take.'
       }
@@ -287,9 +287,10 @@ export function remoteControl(deps: RemoteDeps) {
   const waitingForStart = () => pendingStart
   async function startTake(countIn: boolean) {
     pendingStart = true
+    let closed = false
     try {
       takeContext.source = 'remote'
-      coach.show({ kicker: 'From your coach', title: 'Listening', text: 'Play when the count-in ends. It stops by itself after the last note.', buttons: [{ label: 'Stop', value: 'stop', primary: true }] })
+      coach.show({ kicker: 'From your coach', title: 'Listening', text: 'Play when the count-in ends. It stops by itself after the last note.', buttons: [{ label: 'Stop', value: 'stop', primary: true }], onClose: () => ((closed = true), stand.stopListening('if played')) })
         .then((v) => {
           if (v === 'stop') stand.stopListening()
         })
@@ -298,7 +299,7 @@ export function remoteControl(deps: RemoteDeps) {
       stand
         .nextTake(6 * 3600_000)
         .then((t) => {
-          if (t) coach.show({ kicker: 'From your coach', title: t.title, text: `${t.summary}.`, detail: t.places.length ? `Bars to look at: ${t.places.map((p) => p.bar).join(', ')}` : 'Nothing stood out.', buttons: [{ label: 'OK', value: 'ok' }] }).then((v) => v && coach.hide())
+          if (t && !closed) coach.show({ kicker: 'From your coach', title: t.title, text: `${t.summary}.`, detail: t.places.length ? `Bars to look at: ${t.places.map((p) => p.bar).join(', ')}` : 'Nothing stood out.', buttons: [{ label: 'OK', value: 'ok' }] }).then((v) => v && coach.hide())
         })
         .catch(console.error)
     } finally {

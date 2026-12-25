@@ -94,7 +94,7 @@ export const TOOLS: ToolDef[] = [
   {
     name: 'show_message',
     description:
-      "Show a message on the stand, with optional buttons for the player to answer. With buttons, waits up to wait_seconds for a tap and returns the label tapped, or 'no answer yet' (then call wait_for_answer). Without buttons it shows the message with an OK and returns at once.",
+      "Show a message on the stand, with optional buttons for the player to answer. With buttons, waits up to wait_seconds for a tap and returns the label tapped, or 'no answer yet' (then call wait_for_answer). Without buttons it shows the message with an OK and returns at once. The player can also close it: the answer is then 'closed'.",
     inputSchema: {
       type: 'object',
       properties: {
@@ -110,7 +110,7 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: 'wait_for_answer',
-    description: "Wait for the player to tap a button on the message shown. Returns the label, or 'no answer yet'.",
+    description: "Wait for the player to tap a button on the message shown. Returns the label, 'closed' if they closed it, or 'no answer yet'.",
     inputSchema: { type: 'object', properties: { wait_seconds: WAIT }, additionalProperties: false },
     waits: true,
   },

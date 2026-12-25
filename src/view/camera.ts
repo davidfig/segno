@@ -17,6 +17,12 @@ export interface PageRect {
   height: number
 }
 
+/** CSS px of the view kept clear of the pages. */
+export interface Insets {
+  top: number
+  left: number
+}
+
 const MARGIN = 24 // CSS px around the fitted pages
 const TURN_MS = 260
 const TAP_EDGE = 0.3 // fraction of the view width at each side that turns the page on a tap
@@ -31,6 +37,8 @@ export class Camera {
   y = 0
   width = 1
   height = 1
+  /** What something beside or above the pages takes of the view (the coach card): they are fitted in the rest. */
+  private insets: Insets = { top: 0, left: 0 }
   minScale = 0.004
   maxScale = 2
   onChange: () => void = () => {}
@@ -39,6 +47,8 @@ export class Camera {
 
   /** First page shown. */
   page = 0
+  /** The page being read, of those shown: the one kept in view when a change of size turns a spread into one page. */
+  reading = 0
   /** Pages shown at once: 1, or 2 for a spread. */
   spread = 1
   private _fitted = false
@@ -94,8 +104,38 @@ export class Camera {
   resize(width: number, height: number) {
     this.width = width
     this.height = height
-    if (this.fitted) this.showPage(this.page, false)
+    if (this.fitted) this.showPage(this.reading, false)
     else this.onChange()
+  }
+
+  /** Keep the top and left of the view clear of the pages, while they are fitted. */
+  setInsets(insets: Insets, animate = true) {
+    if (insets.top === this.insets.top && insets.left === this.insets.left) return
+    this.insets = insets
+    if (this.fitted) this.showPage(this.reading, animate)
+  }
+
+  /** How the spread holding page `index` fits the view with that much of it kept clear. */
+  fit(insets: Insets, index = this.reading): { scale: number; x: number; y: number; spread: number } {
+    if (!this.pages.length) return { scale: this.scale, x: this.x, y: this.y, spread: this.spread }
+    const spread = this.chooseSpread(insets)
+    const clamped = Math.max(0, Math.min(index, this.pages.length - 1))
+    const page = clamped - (clamped % spread)
+    const shown = this.pages.slice(page, page + spread)
+    // frame a full spread even when the last one is a single page, so the page doesn't jump in size or place
+    const first = this.pages[0]
+    const template = this.pages[spread - 1]
+    const x0 = shown[0].x
+    const x1 = x0 + template.x + template.width - first.x
+    const y0 = Math.min(...shown.map((p) => p.y))
+    const y1 = Math.max(...shown.map((p) => p.y + p.height))
+    const scale = this.fitScale(x1 - x0, y1 - y0, insets)
+    return {
+      scale,
+      x: insets.left + (this.width - insets.left - (x1 - x0) * scale) / 2 - x0 * scale,
+      y: insets.top + (this.height - insets.top - (y1 - y0) * scale) / 2 - y0 * scale,
+      spread,
+    }
   }
 
   /** Set the pages to read and show the first. */
@@ -115,35 +155,24 @@ export class Camera {
    */
   showPage(index: number, animate = true) {
     if (!this.pages.length) return
-    this.spread = this.chooseSpread()
-    const clamped = Math.max(0, Math.min(index, this.pages.length - 1))
-    this.page = clamped - (clamped % this.spread)
-    const shown = this.pages.slice(this.page, this.page + this.spread)
-    // frame a full spread even when the last one is a single page, so the page doesn't jump in size or place
-    const first = this.pages[0]
-    const template = this.pages[this.spread - 1]
-    const x0 = shown[0].x
-    const x1 = x0 + template.x + template.width - first.x
-    const y0 = Math.min(...shown.map((p) => p.y))
-    const y1 = Math.max(...shown.map((p) => p.y + p.height))
-    const scale = this.fitScale(x1 - x0, y1 - y0)
-    const target = {
-      scale,
-      x: (this.width - (x1 - x0) * scale) / 2 - x0 * scale,
-      y: (this.height - (y1 - y0) * scale) / 2 - y0 * scale,
-    }
+    const target = this.fit(this.insets, index)
+    this.spread = target.spread
+    this.reading = Math.max(0, Math.min(index, this.pages.length - 1))
+    this.page = this.reading - (this.reading % this.spread)
     this.fitted = true
-    if (animate) this.animateTo(target)
+    const { scale, x, y } = target
+    if (animate) this.animateTo({ scale, x, y })
     else {
       cancelAnimationFrame(this.animation)
-      Object.assign(this, target)
+      Object.assign(this, { scale, x, y })
       this.onChange()
     }
   }
 
   /** Move by `delta` spreads from the pages in view. */
   turn(delta: number) {
-    this.showPage(this.currentPage() + delta * this.spread)
+    const page = this.currentPage()
+    this.showPage(delta || page !== this.page ? page + delta * this.spread : this.reading)
   }
 
   /** Whether page `index` is in the spread being read. */
@@ -172,17 +201,21 @@ export class Camera {
     this.onChange()
   }
 
-  private fitScale(w: number, h: number) {
-    return Math.min(this.maxScale, (this.width - MARGIN * 2) / w, (this.height - MARGIN * 2) / h)
+  private fitScale(w: number, h: number, insets: Insets) {
+    const room = (px: number) => Math.max(1, px - MARGIN * 2)
+    return Math.min(this.maxScale, room(this.width - insets.left) / w, room(this.height - insets.top) / h)
   }
 
-  /** Two pages when they'd be drawn nearly as large as one alone (a landscape screen), else one. */
-  private chooseSpread() {
+  /**
+   * Two pages when they'd be drawn nearly as large as one alone (a landscape screen), else one. Beside something else
+   * they must be as large: the music keeps its size, and the second page waits for its turn.
+   */
+  private chooseSpread(insets: Insets) {
     if (this.pages.length < 2) return 1
     const [a, b] = this.pages
-    const one = this.fitScale(a.width, a.height)
-    const two = this.fitScale(b.x + b.width - a.x, Math.max(a.height, b.height))
-    return two >= one * 0.85 ? 2 : 1
+    const one = this.fitScale(a.width, a.height, insets)
+    const two = this.fitScale(b.x + b.width - a.x, Math.max(a.height, b.height), insets)
+    return two >= one * (insets.left ? 0.98 : 0.85) ? 2 : 1
   }
 
   /** The page under the middle of the view, or the nearest one. */
@@ -335,7 +368,7 @@ export class Camera {
     const vx = performance.now() - press.lastTime > 80 ? 0 : press.vx
     if (Math.abs(vx) > FLICK_SPEED && Math.sign(vx) === Math.sign(dx)) this.turn(-Math.sign(vx))
     else if (Math.abs(dx) > SWIPE_TURN) this.turn(-Math.sign(dx))
-    else this.showPage(this.page) // not far enough: settle back
+    else this.showPage(this.reading) // not far enough: settle back
   }
 
   private startPinch() {
