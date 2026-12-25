@@ -156,6 +156,8 @@ export class Metronome {
   volume = 0.8
   /** Only the count-in is heard: after it the beats are kept, unheard, so that turning it off again clicks on in time. */
   quiet = false
+  /** The count-in isn't heard either: stopped from the panel during it. */
+  muted = false
   /** Every beat as it is booked, ahead of time: for the listener, which needs to know about each click. */
   onSchedule: (beat: Beat) => void = () => {}
   /** Every beat as it sounds (near enough: on the next animation frame after), for a light that pulses with it. */
@@ -184,7 +186,7 @@ export class Metronome {
 
   /** Running and heard (or shown): not while it only keeps the beat after a quiet count-in. */
   get active() {
-    return this.running && !(this.quiet && !this.countingIn)
+    return this.running && !this.muted && !(this.quiet && !this.countingIn)
   }
 
   /** Running, and still before the first beat after the count-in (if any) has sounded. */
@@ -298,7 +300,7 @@ export class Metronome {
 
   stop() {
     this.turn++
-    this.quiet = false
+    this.quiet = this.muted = false
     clearInterval(this.timer)
     cancelAnimationFrame(this.raf)
     this.gain?.disconnect()
@@ -401,7 +403,7 @@ export class Metronome {
     while (this.next && this.next.time < context.currentTime + LOOKAHEAD) {
       const next = this.next
       const beat = this.beatAt(next)
-      if (this.sound && (beat.countIn || !this.quiet)) {
+      if (this.sound && !this.muted && (beat.countIn || !this.quiet)) {
         const node = context.createBufferSource()
         node.buffer = beat.inBar === 0 ? this.buffers.accent : this.buffers.plain
         node.connect(this.gain)

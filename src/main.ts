@@ -569,6 +569,7 @@ function openReview(show = true) {
     }),
   )
   reviewPanel.hidden = !show
+  coach.redraw()
 }
 
 function clearReview() {
@@ -576,6 +577,7 @@ function clearReview() {
   focused = null
   reviewPanel.hidden = true
   updateOverlay()
+  coach.redraw()
 }
 
 document.getElementById('review-close')!.addEventListener('click', () => {
@@ -586,7 +588,6 @@ document.getElementById('review-close')!.addEventListener('click', () => {
 })
 document.getElementById('review-clear')!.addEventListener('click', () => {
   clearReview()
-  coach.redraw()
   status.textContent = idleStatus()
 })
 
@@ -1124,7 +1125,7 @@ const stand: Stand = {
     if (!(await startListening('microphone', countIn, clicks))) throw new Error(status.textContent || "Couldn't start the microphone.")
     autoStop = true
   },
-  reviewShown: () => !reviewPanel.hidden,
+  reviewState: () => (!review ? 'none' : reviewPanel.hidden ? 'closed' : 'open'),
   showReview(on) {
     if (on) openReview()
     else {
@@ -1161,8 +1162,11 @@ const stand: Stand = {
     })
   },
   async metronome(on) {
-    if (on) await metronomeUi.start()
+    // during a take, as the panel's button does: mute and unmute, on the beat
+    if (practice && metronomeUi.metronome.running) metronomeUi.setQuiet(!on)
+    else if (on) await metronomeUi.start()
     else metronomeUi.stop()
+    if (practice && guide.running) guide.clicksSwitched(on)
   },
   audioReady() {
     return sharedAudio().state === 'running'

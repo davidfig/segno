@@ -278,6 +278,7 @@ export function guideView(stand: Stand, coach: Coach, openSettings: () => void) 
               ? `Next: Block ${nextBlock.id}, ${nextBlock.title.toLowerCase()}, any time after ${later}.`
               : 'That was the last block today. Lips flap, horn away.',
         buttons: [{ label: 'Close', value: 'close', primary: true }],
+        toggle: reviewSwitch,
       })
       if (over !== null) coach.hide()
     } finally {
@@ -311,7 +312,8 @@ export function guideView(stand: Stand, coach: Coach, openSettings: () => void) 
   /** Opens the Review panel for the take just played; it doesn't open by itself during practice. */
   const reviewSwitch: CoachCard['toggle'] = {
     label: (on) => (on ? 'Hide review' : 'Show review'),
-    on: () => stand.reviewShown(),
+    on: () => stand.reviewState() === 'open',
+    hidden: () => stand.reviewState() === 'none',
     set: (on) => stand.showReview(on),
   }
 
@@ -416,8 +418,12 @@ export function guideView(stand: Stand, coach: Coach, openSettings: () => void) 
           return 'closed'
         }
         take = stand.stopListening() ?? (await Promise.race([takeEnded, new Promise<null>((r) => setTimeout(() => r(null), 500))]))
-        if (first.a === 'tired') return 'tired'
+        if (first.a === 'tired') {
+          ownTakes()
+          return 'tired'
+        }
       }
+      ownTakes() // one the player starts with Listen before the next step is theirs
       if (!take) continue
 
       const places = take.places.length

@@ -218,9 +218,10 @@ export function metronomeView(onOpen: () => void, startBar: () => number) {
     showRunning()
   }
 
-  /** Heard after the count-in or not, while it runs. */
-  function setQuiet(quiet: boolean) {
+  /** Heard after the count-in or not, while it runs; `muted` silences the count-in too. */
+  function setQuiet(quiet: boolean, muted = false) {
     metronome.quiet = quiet
+    metronome.muted = muted
     showRunning()
   }
 
@@ -228,7 +229,7 @@ export function metronomeView(onOpen: () => void, startBar: () => number) {
     const on = !metronome.active
     if (on && metronome.running) setQuiet(false)
     else if (on) start().catch(console.error)
-    else if (keepBeat() && !metronome.countingIn) setQuiet(true)
+    else if (keepBeat()) setQuiet(true, true)
     else stop()
     onSwitch(on)
   })

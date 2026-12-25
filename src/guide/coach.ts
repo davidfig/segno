@@ -20,7 +20,7 @@ export interface CoachCard {
   detail?: string
   buttons?: CoachButton[]
   /** A switch beside the buttons: tapping it doesn't answer the card. */
-  toggle?: { label: (on: boolean) => string; on: () => boolean; set: (on: boolean) => void }
+  toggle?: { label: (on: boolean) => string; on: () => boolean; set: (on: boolean) => void; hidden?: () => boolean }
   /** A countdown, seconds; when it reaches 0 the card answers `countdownValue`. */
   countdown?: number
   countdownValue?: string
@@ -113,6 +113,7 @@ export function coachCard() {
         const button = document.createElement('button')
         button.type = 'button'
         const draw = () => {
+          button.hidden = !!t.hidden?.()
           button.className = t.on() ? 'toggle on' : 'toggle'
           button.textContent = t.label(t.on())
         }
