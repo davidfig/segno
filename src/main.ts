@@ -368,10 +368,11 @@ async function startListening(source: Source, countIn?: boolean) {
   }
   const metronome = metronomeUi.metronome
   if (countIn !== undefined) {
-    // the guide or a coach asked: count in a bar (and keep clicking if the player chose that), or not at all
+    // the guide or a coach asked: count in a bar and click on through the take (only the count-in if the player chose
+    // that for Listen), or not at all
     if (countIn && !metronome.running) {
       metronomeForListen = true
-      await metronomeUi.start(1, metronomeUi.listenMode !== 'keep')
+      await metronomeUi.start(1, metronomeUi.listenMode === 'count')
     }
   } else if (source === 'microphone' && !metronome.running && metronomeUi.listenMode !== 'off') {
     metronomeForListen = true

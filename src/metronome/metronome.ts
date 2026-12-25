@@ -4,7 +4,8 @@
  * It follows the music's notation bar by bar (`bar-map.ts`): each bar's time signature, a pickup's few beats (the last
  * of its bar, so not accented), and the tempo marks, as a share of the player's own tempo: set ♩ = 60 where the score
  * marks ♩ = 120, and a later ♩ = 90 plays at 45. It doesn't slow for a rit. With Listen it is moved to where the
- * player is when they go somewhere else (`moveTo`), after a repeat or a jump.
+ * player is when they go somewhere else (`moveTo`), after a repeat or a jump. Past the last bar it clicks on in that
+ * bar's meter until it is stopped: the player may be repeating, or a little behind.
  *
  * The click is a short burst of band-passed noise, not a beep: it has no pitch, so the practice partner, which listens
  * through the same microphone the click reaches, never hears it as a note. It still makes a burst of new energy, like
@@ -125,7 +126,10 @@ const MOVE_BEATS = 1.5 // beats the player is from where the metronome is before
 const LOOKAHEAD = 0.12 // seconds of clicks booked ahead
 const WAKE_MS = 25
 
-/** Where the next beat is: a bar of the map and a beat of it (counted from the bar's first, not the meter's). */
+/**
+ * Where the next beat is: a bar of the map and a beat of it (counted from the bar's first, not the meter's). Past the
+ * end of the music the bar is `bars.length`, and its beats go on without end.
+ */
 interface Place {
   bar: number
   beat: number
@@ -154,7 +158,7 @@ export class Metronome {
   onSchedule: (beat: Beat) => void = () => {}
   /** Every beat as it sounds (near enough: on the next animation frame after), for a light that pulses with it. */
   onBeat: (beat: Beat) => void = () => {}
-  /** It stopped by itself: after a count-in alone, or at the end of the music. */
+  /** It stopped by itself, after a count-in alone. */
   onStop: () => void = () => {}
 
   private context: AudioContext | null = null
@@ -162,6 +166,8 @@ export class Metronome {
   private buffers: { accent: AudioBuffer; plain: AudioBuffer } | null = null
   private timer = 0
   private raf = 0
+  /** Counts starts and stops, so a start still waiting for the audio can tell it was overtaken. */
+  private turn = 0
   /** The next beat to book: its time, and its place (null in the count-in). */
   private next: { index: number; time: number; place: Place | null; countIn: number } | null = null
   private booked: Beat[] = []
@@ -182,7 +188,8 @@ export class Metronome {
   /** The bar the metronome is in (the one sounding, or where it starts), as an index into the bar map. */
   get bar(): number {
     const last = this.last
-    return last && last.bar >= 0 ? last.bar : this.startBar
+    const bar = last && last.bar >= 0 ? last.bar : this.startBar
+    return this.bars.length ? Math.min(bar, this.bars.length - 1) : bar
   }
 
   /** The score's tempo marks as a share of the first: 1 where nothing else is marked. */
@@ -240,8 +247,9 @@ export class Metronome {
     this.stop()
     const context = sharedAudio()
     this.context = context
+    const turn = this.turn
     await context.resume()
-    if (this.context !== context) return
+    if (this.turn !== turn) return
     this.buffers = {
       accent: this.buffer(context, true),
       plain: this.buffer(context, false),
@@ -254,7 +262,7 @@ export class Metronome {
     const countIn = options.countIn ? (lead >= 2 ? lead : this.meterAt(this.startBar).beats + lead) : 0
     this.countInOnly = !!options.countInOnly && countIn > 0
     const place = countIn ? null : this.firstPlace(this.startBar)
-    this.next = countIn || place ? { index: 0, time: context.currentTime + 0.08, place, countIn } : null
+    this.next = { index: 0, time: context.currentTime + 0.08, place, countIn }
     this.booked = []
     this.last = null
     this.schedule()
@@ -266,7 +274,7 @@ export class Metronome {
         this.last = this.booked.shift()!
         this.onBeat(this.last)
       }
-      // after a count-in alone, or the music's last beat, stop once the last beat has had its moment
+      // after a count-in alone, stop once the last beat has had its moment
       if (!this.next && !this.booked.length && (!this.last || now > this.last.time + this.last.seconds * 0.5)) {
         this.stop()
         this.onStop()
@@ -276,6 +284,7 @@ export class Metronome {
   }
 
   stop() {
+    this.turn++
     clearInterval(this.timer)
     cancelAnimationFrame(this.raf)
     this.gain?.disconnect()
@@ -309,8 +318,9 @@ export class Metronome {
     const ahead = ((next.time - time) * this.qpm * this.ratio(b)) / 60
     const at = quarters + ahead
     if (next.place) {
-      const nb = this.bars[next.place.bar]
-      const here = this.barStart(next.place.bar) + (nb.firstBeat + next.place.beat) * nb.meter.beatQuarters - nb.offset
+      const { bar, beat } = next.place
+      const nb = bar < this.bars.length ? this.bars[bar] : { firstBeat: 0, offset: 0, meter: this.meterAt(bar) }
+      const here = this.barStart(bar) + (nb.firstBeat + beat) * nb.meter.beatQuarters - nb.offset
       if (Math.abs(at - here) < MOVE_BEATS * this.meterAt(b).beatQuarters) return
     }
     let pos = at - this.barStart(b)
@@ -321,8 +331,7 @@ export class Metronome {
     if (b >= this.bars.length) return
     const info = this.bars[b]
     const beat = Math.max(0, Math.round((info.offset + pos) / info.meter.beatQuarters) - info.firstBeat)
-    const place = beat >= info.beats ? this.firstPlace(b + 1) : { bar: b, beat }
-    if (place) next.place = place
+    next.place = beat >= info.beats ? this.firstPlace(b + 1) : { bar: b, beat }
   }
 
   setVolume(volume: number) {
@@ -338,11 +347,10 @@ export class Metronome {
     return 60 / this.bpmAt(bar)
   }
 
-  /** The first beat at or after the start of `bar` (a pickup with no beat in it has none), or null at the end. */
-  private firstPlace(bar: number): Place | null {
-    if (!this.scored) return { bar, beat: 0 }
-    while (bar < this.bars.length && this.bars[bar].beats === 0) bar++
-    return bar < this.bars.length ? { bar, beat: 0 } : null
+  /** The first beat at or after the start of `bar` (a pickup with no beat in it has none), or past the end. */
+  private firstPlace(bar: number): Place {
+    if (this.scored) while (bar < this.bars.length && this.bars[bar].beats === 0) bar++
+    return { bar, beat: 0 }
   }
 
   private buffer(context: AudioContext, accent: boolean) {
@@ -362,6 +370,8 @@ export class Metronome {
     const { bar, beat } = next.place
     const meter = this.meterAt(bar)
     if (!this.scored) return { index: next.index, bar, inBar: beat % meter.beats, meter, countIn: false, time: next.time, seconds: this.beatLength(bar) }
+    // past the end of the music: whole bars of the last bar's meter
+    if (bar >= this.bars.length) return { index: next.index, bar: this.bars.length - 1, inBar: beat % meter.beats, meter, countIn: false, time: next.time, seconds: this.beatLength(bar) }
     // the beat lasts to the next one, or to the bar's end when that comes sooner (a bar short of its meter)
     const info = this.bars[bar]
     const at = (info.firstBeat + beat) * meter.beatQuarters
@@ -393,20 +403,11 @@ export class Metronome {
           return
         } else {
           next.place = this.firstPlace(this.startBar)
-          if (!next.place) {
-            this.next = null
-            return
-          }
         }
       } else {
         const { bar, beat: b } = next.place!
-        const beats = this.scored ? this.bars[bar].beats : Infinity
+        const beats = this.scored && bar < this.bars.length ? this.bars[bar].beats : Infinity
         next.place = b + 1 < beats ? { bar, beat: b + 1 } : this.firstPlace(bar + 1)
-        if (!next.place) {
-          // the end of the music
-          this.next = null
-          return
-        }
       }
       next.index = index
       next.time = beat.time + beat.seconds

@@ -131,8 +131,9 @@ Scan → user's own ai → MusicXML ──────────────�
   slider or tap. It follows the notation bar by bar (`bar-map.ts`, from the part's MusicXML, bars counted as the
   timeline counts them, a multi-bar rest as one bar as Verovio makes it): each bar's time signature (6/8 in dotted
   beats), a pickup's beats as the last of its bar (counted in up to its first), and tempo marks as a share of the
-  player's tempo (each piece keeps its own; no rit.). It starts at the first bar of the page on the stand. Listen can
-  count in a bar first, and clicks on with it if asked; while it follows, the metronome moves to where the player went
+  player's tempo (each piece keeps its own; no rit.). It starts at the first bar of the page on the stand,
+  and clicks on past the last bar (a repeat, a player behind) until stopped. Listen can
+  count in a bar first, and clicks on with it if asked (the guide and a coach always do, unless Listen is set to count in only); while it follows, the metronome moves to where the player went
   (`moveTo`) when that is more than 1½ beats off. The click is band-passed
   noise, so it has no pitch; the metronome and the listener share one AudioContext (`sharedAudio`), and the listener
   tells the segmenter when each click reaches the mic (`Segmenter.click`), which then takes no onset, re-attack,
