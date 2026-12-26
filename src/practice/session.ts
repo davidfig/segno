@@ -2,6 +2,7 @@
  * One take, from samples to a review: pitch tracker → segmenter → follower live, and the review when it stops. No
  * DOM, so the browser (listener.ts) and the Node check (tools/practice-check.ts) run exactly the same pipeline.
  */
+import { CountFollower, type Count } from './count-follower'
 import { Follower, type FollowUpdate } from './follower'
 import { PitchTracker, type Frame } from './pitch-tracker'
 import { review, type Review } from './review'
@@ -11,18 +12,21 @@ import { Segmenter, type PlayedNote } from './segmenter'
 export class PracticeSession {
   readonly tracker: PitchTracker
   readonly segmenter = new Segmenter()
-  readonly follower: Follower
+  readonly follower: Follower | CountFollower
   readonly notes: PlayedNote[] = []
   /** The player's position moved. */
   onFollow: (update: FollowUpdate, note: PlayedNote) => void = () => {}
+  /** Every note as it starts, after the follower has placed it. */
+  onNote: (note: PlayedNote) => void = () => {}
   /** Every frame, for meters and debugging. */
   onFrame: (frame: Frame) => void = () => {}
   /** Seconds of input heard so far. */
   now = 0
 
-  constructor(timeline: ScoreEvent[], sampleRate: number) {
+  /** With `count`, the take starts where a count-in says, and is followed by the beat rather than by pitch. */
+  constructor(timeline: ScoreEvent[], sampleRate: number, count?: Count) {
     this.tracker = new PitchTracker(sampleRate, pitchRange(timeline))
-    this.follower = new Follower(timeline)
+    this.follower = count ? new CountFollower(timeline, count, this.segmenter.unclear) : new Follower(timeline)
   }
 
   /** A metronome click reaches the microphone at `time`, seconds on the tracker's clock: tell the segmenter first. */
@@ -41,6 +45,7 @@ export class PracticeSession {
         }
         const update = this.follower.noteStart(note)
         if (update) this.onFollow(update, note)
+        this.onNote(note)
       }
     }
   }
@@ -53,7 +58,12 @@ export class PracticeSession {
   /** End the take and review it. */
   finish(): Review {
     for (const { type, note } of this.segmenter.flush(this.now)) if (type === 'end') this.notes.push(note)
-    return review(this.follower.timeline, this.notes, this.follower.passes, this.segmenter.unclear)
+    const { timeline } = this.follower
+    if (!(this.follower instanceof CountFollower)) return review(timeline, this.notes, this.follower.passes, this.segmenter.unclear)
+    // laid along the score again now that each note is known whole: its pitch as it was held, not as it began
+    const again = new CountFollower(timeline, this.follower.count, this.segmenter.unclear)
+    for (const note of this.notes) again.noteStart(note)
+    return review(timeline, this.notes, again.passes, this.segmenter.unclear, again.placed())
   }
 }
 

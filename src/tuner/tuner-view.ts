@@ -7,7 +7,7 @@
  */
 import { Capture, captureProblem, type Source } from '../practice/capture'
 import type { SegnoSelect } from '../ui/select'
-import { INSTRUMENTS, instrumentById, noteName } from './instruments'
+import { INSTRUMENTS, instrumentById, instrumentFor, noteName } from './instruments'
 import { ReferenceTone } from './tone'
 import { Tuner, type Reading } from './tuner'
 
@@ -34,8 +34,11 @@ interface Point {
   cents: number
 }
 
-/** `onOpen` runs before the tuner takes the microphone. */
-export function tunerView(onOpen: () => void) {
+/**
+ * `onOpen` runs before the tuner takes the microphone. `part` is the part on the stand: until the player chooses an
+ * instrument, the tuner names notes as that part does (a B♭ trumpet part's C, not the B♭ it sounds).
+ */
+export function tunerView(onOpen: () => void, part: () => { semitones: number; name: string } | null) {
   const panel = byId('tuner')
   const button = byId<HTMLButtonElement>('tuner-button')
   const instrumentSelect = byId<SegnoSelect>('tuner-instrument')
@@ -278,10 +281,21 @@ export function tunerView(onOpen: () => void) {
     }
   }
 
+  /** Set to the part on the stand, unless the player has chosen an instrument. */
+  function matchPart() {
+    const on = part()
+    if (!on || localStorage.getItem(INSTRUMENT_KEY)) return
+    const id = instrumentFor(on.semitones, on.name).id
+    if (id === instrumentSelect.value) return
+    instrumentSelect.value = id
+    buildStrings()
+  }
+
   // --- opening and closing
 
   async function open(source: Source = 'microphone') {
     onOpen()
+    matchPart()
     panel.hidden = false
     button.setAttribute('aria-expanded', 'true')
     history = []

@@ -27,6 +27,9 @@ export interface TruthNote {
   end: number
   /** Sounding pitches, fractional MIDI. */
   midi: number[]
+  /** Semitones away it cracked to first, and whether it was mostly air (see `Unsteady`). */
+  crack?: number
+  airy?: boolean
 }
 
 export interface SynthTake {
@@ -54,6 +57,21 @@ export interface Roughness {
   rubato: boolean
 }
 
+/** A player coming back to an instrument: what makes notes hard to name, though the rhythm is right. */
+export interface Unsteady {
+  /** Cents the whole take is off (a mute, a cold instrument), and how far single notes stray from that (± at most). */
+  tuning: number
+  wander: number
+  /** Share of notes that crack: another note of the harmonic series sounds for the first tenth of a second or so. */
+  crack: number
+  /** Share of notes that are mostly air. */
+  airy: number
+  /** The tempo kept, as a share of the one counted in: 0.87 for ♩ = 52 after a count-in at 60. */
+  tempo: number
+  /** Share of notes with a stumble before them: a beat or so lost. */
+  stumble: number
+}
+
 export const ROUGHNESS: (keyof Roughness)[] = ['echo', 'weakFundamental', 'detune', 'scoop', 'bowNoise', 'rubato']
 
 export interface SynthOptions {
@@ -72,6 +90,8 @@ export interface SynthOptions {
   /** Score events to play wrong as well: the top note a whole tone up (for a double stop, the other note stays right). */
   playWrong?: number[]
   rough?: Partial<Roughness>
+  /** Play unsteadily, without the planted mistakes. */
+  unsteady?: Partial<Unsteady>
 }
 
 const MAX_REST_QUARTERS = 4 // long rests are cut short: nobody counts 23 bars of tutti in a test
@@ -124,7 +144,9 @@ export function synthTake(timeline: ScoreEvent[], options: SynthOptions): SynthT
     return -1
   }
   const plan = new Map<number, MistakeKind>()
-  for (const [kind, fraction] of [['skip', 0.12], ['wrong', 0.25], ['sharp', 0.38], ['late', 0.8]] as const) {
+  const unsteady = options.unsteady
+  const shaky = mulberry32((options.seed ?? 7) + 2000)
+  if (!unsteady) for (const [kind, fraction] of [['skip', 0.12], ['wrong', 0.25], ['sharp', 0.38], ['late', 0.8]] as const) {
     const k = pick(fraction)
     if (k >= 0) plan.set(k, kind)
   }
@@ -141,9 +163,10 @@ export function synthTake(timeline: ScoreEvent[], options: SynthOptions): SynthT
         mistakes.push({ kind: 'jump', event: e.index, detail: `back to bar ${e.bar}` })
       } else {
         const rest = Math.max(0, e.q - (prev.q + prev.dur))
+        if (unsteady && shaky() < (unsteady.stumble ?? 0)) t += (0.7 + shaky()) * spq
         // rubato: the tempo swells and eases over four bars (sixteen quarters)
         const swell = rough.rubato ? 1 + 0.08 * Math.sin((2 * Math.PI * e.q) / 16 + swellPhase) : 1
-        t += (e.q - prev.q - rest + Math.min(rest, MAX_REST_QUARTERS)) * spq * swell
+        t += (e.q - prev.q - rest + Math.min(rest, MAX_REST_QUARTERS)) * (spq / (unsteady?.tempo ?? 1)) * swell
       }
     }
     const kind = plan.get(k)
@@ -184,7 +207,14 @@ export function synthTake(timeline: ScoreEvent[], options: SynthOptions): SynthT
       if (prev) prev.end = start - 0.03
       mistakes.push({ kind, event: e.index, detail: 'a third of a beat late' })
     }
-    notes.push({ event: e.index, start, end: Math.max(start + 0.06, end), midi })
+    const note: TruthNote = { event: e.index, start, end: Math.max(start + 0.06, end), midi }
+    if (unsteady) {
+      const off = ((unsteady.tuning ?? 0) + (shaky() * 2 - 1) * (unsteady.wander ?? 0)) / 100
+      note.midi = midi.map((m) => m + off)
+      if (shaky() < (unsteady.crack ?? 0)) note.crack = [-5, 4, 5, 7][Math.floor(shaky() * 4)]
+      if (shaky() < (unsteady.airy ?? 0)) note.airy = true
+    }
+    notes.push(note)
   }
   // a repeated note is re-bowed: the one before stops short, so there is a break to hear; in fast notes a short one,
   // as a quick bow change is (a quarter of the time to the next note, so at most 80 ms with the release)
@@ -217,7 +247,8 @@ function render(
 ) {
   const start = Math.round(note.start * rate)
   const length = Math.round((note.end - note.start + RELEASE) * rate)
-  const level = 0.22 / Math.sqrt(note.midi.length)
+  const level = (0.22 / Math.sqrt(note.midi.length)) * (note.airy ? 0.12 : 1)
+  if (note.airy) for (let i = 0; i < length && start + i < out.length; i++) out[start + i] += (roughRandom() - 0.5) * 0.09
   const vibratoRate = 5 + random()
   if (rough.bowNoise) {
     // a scratch as the bow bites (~30 ms), then a little hiss under the note; differenced noise, so it is bright
@@ -247,7 +278,8 @@ function render(
       const depth = 0.12 * Math.min(1, Math.max(0, (s - 0.2) / 0.3))
       // a scoop: 30 cents flat at the attack, up to pitch over 50 ms
       const scoop = rough.scoop ? -0.3 * Math.max(0, 1 - s / 0.05) : 0
-      const f = f0 * 2 ** ((scoop + depth * Math.sin(2 * Math.PI * vibratoRate * s)) / 12)
+      const slip = note.crack && s < 0.13 ? note.crack : 0
+      const f = f0 * 2 ** ((slip + scoop + depth * Math.sin(2 * Math.PI * vibratoRate * s)) / 12)
       phase += (2 * Math.PI * f) / rate
       const held = note.end - note.start
       const env =

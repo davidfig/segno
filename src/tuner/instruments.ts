@@ -60,6 +60,14 @@ export const INSTRUMENTS: Instrument[] = [
 
 export const instrumentById = (id: string | null) => INSTRUMENTS.find((i) => i.id === id) ?? INSTRUMENTS[0]
 
+/** The instrument a part is for: of those that read `semitones` from what sounds, the one its name says, else the first. */
+export function instrumentFor(semitones: number, partName: string): Instrument {
+  const same = INSTRUMENTS.filter((i) => i.semitones === semitones)
+  const name = partName.toLowerCase()
+  const named = semitones ? same.find((i) => name.includes(i.name.toLowerCase().split(' ')[0])) : undefined
+  return named ?? same[0] ?? INSTRUMENTS[0]
+}
+
 const NAMES = ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B']
 const OTHER_NAMES: Record<number, string> = { 1: 'D♭', 3: 'D♯', 6: 'G♭', 8: 'G♯', 10: 'A♯' }
 

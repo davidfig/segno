@@ -6,6 +6,7 @@
  * speaker and back in.
  */
 import { Capture, type Source } from './capture'
+import type { Count } from './count-follower'
 import { PracticeSession } from './session'
 import type { ScoreEvent } from './score'
 
@@ -21,14 +22,17 @@ export class Listener {
     return this.session !== null
   }
 
-  /** Listen on `context`: the metronome's (`sharedAudio`), so its clicks can be told apart from the playing. */
-  async start(timeline: ScoreEvent[], source: Source, context?: AudioContext): Promise<PracticeSession> {
+  /**
+   * Listen on `context`: the metronome's (`sharedAudio`), so its clicks can be told apart from the playing. With
+   * `count`, the take is followed from the beat it is counted in to.
+   */
+  async start(timeline: ScoreEvent[], source: Source, context?: AudioContext, count?: Count): Promise<PracticeSession> {
     this.stop()
     let session!: PracticeSession
     await this.capture.start(
       source,
       (sampleRate) => {
-        session = this.session = new PracticeSession(timeline, sampleRate)
+        session = this.session = new PracticeSession(timeline, sampleRate, count)
         return (samples) => {
           if (this.session !== session) return
           this.passClicks()
@@ -56,7 +60,13 @@ export class Listener {
     return start + sessionTime - ((context.outputLatency || context.baseLatency || 0) + INPUT_LAG)
   }
 
-    private passClicks() {
+  /** The other way: when something heard at `time` on the shared audio context's clock falls on the session's. */
+  sessionTime(time: number): number | null {
+    const zero = this.contextTime(0)
+    return zero === null ? null : time - zero
+  }
+
+  private passClicks() {
     const start = this.capture.startTime
     const context = this.capture.audioContext
     if (start === null || !context || !this.session || !this.clicks.length) return

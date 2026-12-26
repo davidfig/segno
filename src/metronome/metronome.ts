@@ -177,6 +177,8 @@ export class Metronome {
   private booked: Beat[] = []
   private last: Beat | null = null
   private countInOnly = false
+  /** The first beat after the count-in: when it sounds, on the audio clock, and its place in quarters. */
+  downbeat: { time: number; q: number } | null = null
   private startBar = 0
   private starts: number[] = []
 
@@ -219,6 +221,11 @@ export class Metronome {
     return this.bars[Math.max(0, Math.min(bar, this.bars.length - 1))].meter
   }
 
+  /** Quarters a minute in `bar`. */
+  qpmAt(bar: number): number {
+    return this.qpm * this.ratio(bar)
+  }
+
   /** Beats a minute in `bar` (in its meter's beat), as the player hears it. */
   bpmAt(bar: number): number {
     return (this.qpm * this.ratio(bar)) / this.meterAt(bar).beatQuarters
@@ -244,6 +251,8 @@ export class Metronome {
     if (this.next && this.context && this.last) {
       const seconds = this.beatLength(this.last.bar >= 0 ? this.last.bar : this.startBar)
       this.next.time = Math.max(this.context.currentTime + 0.02, this.last.time + seconds)
+      const left = this.next.countIn - this.next.index
+      if (left >= 0 && this.downbeat) this.downbeat.time = this.next.time + left * seconds
     }
   }
 
@@ -277,7 +286,13 @@ export class Metronome {
     const countIn = options.countIn ? (lead >= 2 ? lead : this.meterAt(this.startBar).beats + lead) : 0
     this.countInOnly = !!options.countInOnly && countIn > 0
     const place = countIn ? null : this.firstPlace(this.startBar)
-    this.next = { index: 0, time: context.currentTime + 0.08, place, countIn }
+    const time = context.currentTime + 0.08
+    this.next = { index: 0, time, place, countIn }
+    const first = this.scored ? this.bars[this.startBar] : null
+    this.downbeat = {
+      time: time + countIn * this.beatLength(this.startBar),
+      q: this.barStart(this.startBar) + (first ? first.firstBeat * first.meter.beatQuarters - first.offset : 0),
+    }
     this.booked = []
     this.last = null
     this.schedule()
@@ -306,6 +321,7 @@ export class Metronome {
     this.gain?.disconnect()
     this.gain = null
     this.context = null
+    this.downbeat = null
     this.next = null
     this.booked = []
     this.last = null

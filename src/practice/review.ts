@@ -13,7 +13,7 @@
  * Then, on what lined up:
  * - not heard: a score note the alignment stepped over inside the pass, unless something was sounding then that the
  *   pitch tracker couldn't settle on (a fast double stop): that was played, just not caught, so nothing is said,
- * - a different note: the pitch class played; for a double stop, judged by its chromagram against the two written
+ * - a different note: the pitch class played (in a take followed by the count, only when it is clearly another); for a double stop, judged by its chromagram against the two written
  *   notes and their harmonics (the pitch a tracker hears for two notes is only their shared fundamental), and named
  *   by its two strongest note names,
  * - intonation: cents from the nearest octave of the written pitch (single notes only),
@@ -99,6 +99,8 @@ const NEAR_SECONDS = 1 // a neighbour this much further away counts half as much
 const DOUBLE_STOP_FIT = 0.8 // chromagram similarity under which a double stop wasn't the one written (right ≥ 0.87)
 const UNCLEAR_MIN = 0.05 // seconds of sound with no note in it that count as a note played but not caught
 const UNCLEAR_SLACK = 0.04 // seconds either side of an unclear stretch that an event may be due in
+const CLEARLY_OTHER = 0.7 // semitones off, the take's own tuning allowed for, past which a note is another one
+const TUNING_MOST = 0.6 // semitones a whole take can be off
 const MARGIN = 8 // score events either side of a pass's matched range that it may still claim
 const NEIGHBOURS = 6
 const CURVE_NEIGHBOURS = 6 // matched neighbours (two or more on each side) for the local pulse to bend with the tempo
@@ -109,7 +111,7 @@ export function noteName(midi: number) {
   return NAMES[pitchClass(Math.round(midi))]
 }
 
-export function review(timeline: ScoreEvent[], notes: PlayedNote[], passes: Pass[], unclear: Unclear[] = []): Review {
+export function review(timeline: ScoreEvent[], notes: PlayedNote[], passes: Pass[], unclear: Unclear[] = [], placed?: Map<PlayedNote, number>): Review {
   const sounding = unclear.filter((u) => u.end - u.start >= UNCLEAR_MIN)
   const attempts = new Map<number, Attempt[]>()
   const summaryPasses: Review['passes'] = []
@@ -120,13 +122,15 @@ export function review(timeline: ScoreEvent[], notes: PlayedNote[], passes: Pass
     if (!played.length) return
     const lo = Math.max(0, pass.first - MARGIN)
     const hi = Math.min(timeline.length - 1, pass.last + MARGIN)
-    let pairs = align(timeline, lo, hi, played)
-    for (let k = 0; k < TIMED_PASSES; k++) pairs = align(timeline, lo, hi, played, placeInScore(timeline, pairs, played))
+    // a take followed by the count comes with each note's place; otherwise pitch says, then timing
+    let pairs = placed ? pairsOf(placed) : align(timeline, lo, hi, played)
+    for (let k = 0; k < TIMED_PASSES && !placed; k++) pairs = align(timeline, lo, hi, played, placeInScore(timeline, pairs, played))
     const matchedIdx = pairs.filter((x) => x.played).map((x) => x.event)
     if (!matchedIdx.length) return
     const first = Math.min(...matchedIdx)
     const last = Math.max(...matchedIdx)
     summaryPasses.push({ first, last, firstBar: timeline[first].bar, lastBar: timeline[last].bar })
+    const tuning = placed ? tuningOf(timeline, pairs) : null
     const timing = rhythmOf(timeline, pairs)
     const due = dueTimes(timeline, pairs)
     for (const { event, played: note } of pairs) {
@@ -143,7 +147,7 @@ export function review(timeline: ScoreEvent[], notes: PlayedNote[], passes: Pass
             const [a, b] = strongestTwo(note.chroma).pcs.sort((x, y) => x - y).map((pc) => NAMES[pc])
             findings.push({ kind: 'wrong', text: `played ${a} and ${b}`, short: `${a} ${b}` })
           }
-        } else if (pcDistance(pitchClass(Math.round(note.midi)), eventPitchClasses(e.midi)) !== 0) {
+        } else if (!isWritten(note, e, tuning)) {
           // as the player reads it: a B♭ trumpet's written C sounds B♭
           const name = noteName(note.midi - e.transpose)
           findings.push({ kind: 'wrong', text: `played ${name}`, short: name })
@@ -198,6 +202,27 @@ export function review(timeline: ScoreEvent[], notes: PlayedNote[], passes: Pass
   }
 }
 
+/**
+ * Whether a note is the one written. By its nearest note name; or, in a take followed by the count (`tuning`, how far
+ * the whole take is off, semitones), unless it is clearly another: a G half a semitone sharp is a sharp G there, not an
+ * A♭, all the more when everything is a little sharp.
+ */
+function isWritten(note: PlayedNote, e: ScoreEvent, tuning: number | null): boolean {
+  if (tuning === null) return pcDistance(pitchClass(Math.round(note.midi)), eventPitchClasses(e.midi)) === 0
+  return Math.abs(centsFrom(note.midi - tuning, e.midi)) <= CLEARLY_OTHER * 100
+}
+
+/** How far the take is off as a whole, semitones: the median of its single notes that are near the ones written. */
+function tuningOf(timeline: ScoreEvent[], pairs: Pair[]): number {
+  const offs = pairs
+    .filter((x) => x.played?.exact && timeline[x.event].midi.length === 1)
+    .map((x) => centsFrom(x.played!.midi, timeline[x.event].midi) / 100)
+    .filter((c) => Math.abs(c) < 1)
+    .sort((a, b) => a - b)
+  if (offs.length < 4) return 0
+  return Math.max(-TUNING_MOST, Math.min(TUNING_MOST, offs[offs.length >> 1]))
+}
+
 /** Cents from the nearest octave of the nearest written pitch. */
 export function centsFrom(played: number, written: number[]) {
   let best = Infinity
@@ -212,6 +237,15 @@ export function centsFrom(played: number, written: number[]) {
 interface Pair {
   event: number
   played: PlayedNote | null
+}
+
+/** The events from the first placed note's to the last's, each with its note. */
+function pairsOf(placed: Map<PlayedNote, number>): Pair[] {
+  const noteOf = new Map([...placed].map(([note, event]) => [event, note]))
+  const events = [...noteOf.keys()].sort((a, b) => a - b)
+  const out: Pair[] = []
+  for (let k = events[0]; k <= events[events.length - 1]; k++) out.push({ event: k, played: noteOf.get(k) ?? null })
+  return out
 }
 
 const DIAGONAL = 0

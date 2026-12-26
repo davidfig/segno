@@ -8,6 +8,7 @@ import { SceneBuilder, type Measure, type NotePlace, type Scene } from './layout
 import { Renderer, THEME, type Disc, type Highlight, type Label } from './render/renderer'
 import { Camera } from './view/camera'
 import { captureProblem, type Source } from './practice/capture'
+import { CountFollower, type Count } from './practice/count-follower'
 import { Listener } from './practice/listener'
 import { tunerView } from './tuner/tuner-view'
 import { sharedAudio } from './metronome/metronome'
@@ -360,9 +361,32 @@ async function startListening(source: Source, countIn?: boolean, clicks?: boolea
   listenButton.textContent = 'Stop'
   listenButton.classList.add('on')
   status.textContent = 'Starting…'
+  // the guide or a coach counts in a bar: the take starts where that leads, and is followed by the beat, not by pitch
+  const countsIn = !!countIn && (clicks !== undefined || !metronomeUi.metronome.running)
+  // (kept here once known: after a count-in alone the metronome stops before the beat it leads to)
+  let led: { time: number; q: number; secondsPerQuarter: number } | null = null
+  let counting = false
+  const lead = () => {
+    const { metronome } = metronomeUi
+    if (counting && metronome.downbeat) led = { ...metronome.downbeat, secondsPerQuarter: 60 / metronome.qpmAt(metronome.bar) }
+    return led
+  }
+  const count: Count = {
+    get q() {
+      return lead()?.q ?? 0
+    },
+    get secondsPerQuarter() {
+      return lead()?.secondsPerQuarter ?? 1
+    },
+    at: () => {
+      const beat = lead()
+      return beat && listener.sessionTime(beat.time)
+    },
+    clicking: () => metronomeUi.metronome.active && metronomeUi.metronome.sound,
+  }
   try {
     // on the metronome's audio clock, so each click can be told apart from the playing
-    practice = await listener.start(timeline, source, sharedAudio())
+    practice = await listener.start(timeline, source, sharedAudio(), countsIn ? count : undefined)
   } catch (err) {
     if (err instanceof DOMException && err.name === 'AbortError') return false // stopped, or started again, meanwhile
     stopListening(false)
@@ -374,9 +398,11 @@ async function startListening(source: Source, countIn?: boolean, clicks?: boolea
   if (countIn !== undefined) {
     // the guide or a coach asked: count in a bar, or not at all. The guide's card says whether it clicks on through the
     // take (`clicks`); for a coach it does, unless the player chose only the count-in for Listen
-    if (countIn && (clicks !== undefined || !metronome.running)) {
+    if (countsIn) {
       metronomeForListen = true
       await metronomeUi.start(1, clicks === undefined && metronomeUi.listenMode === 'count', clicks === false)
+      counting = true
+      lead()
     }
   } else if (source === 'microphone' && !metronome.running && metronomeUi.listenMode !== 'off') {
     metronomeForListen = true
@@ -390,10 +416,11 @@ async function startListening(source: Source, countIn?: boolean, clicks?: boolea
     return { first: firstOnPage[camera.page] ?? 0, last: (firstOnPage[after] ?? timeline.length) - 1 }
   }
   practice.onFollow = (update, note) => {
-    // the metronome counts on from wherever the player went (a repeat, a jump back)
+    // the metronome counts on from wherever the player went (a repeat, a jump back); in a take that goes by its count
+    // the player follows it
     const metronome = metronomeUi.metronome
     const session = practice
-    if (metronome.running && session?.follower.locked) {
+    if (metronome.running && !countsIn && session?.follower.locked) {
       const at = listener.contextTime(note.start)
       if (at !== null) metronome.moveTo(timeline[update.index].q, at)
     }
@@ -429,6 +456,14 @@ function endAfterLastNote() {
   const session = practice
   if (!session || !timeline.length) return
   const f = session.follower
+  if (f instanceof CountFollower) {
+    const end = timeline.length - 1
+    if (f.position < end) reachedEnd = null // it had looked like the last note, and wasn't
+    // the last note or two not heard: over once they are well past due and nothing sounds
+    const quiet = session.now - (session.notes[session.notes.length - 1]?.end ?? session.now)
+    const past = -f.timeUntil(end, session.now) - timeline[end].dur * f.secondsPerQuarter
+    if (f.position >= end - 2 && !session.segmenter.sounding && quiet > 4 && past > 4) return stopListening(true, 'end')
+  }
   if (reachedEnd === null && f.locked && f.position === timeline.length - 1) reachedEnd = session.now
   if (reachedEnd === null) return
   const last = session.notes[session.notes.length - 1]
@@ -440,7 +475,7 @@ function endAfterLastNote() {
 function showFollowStatus() {
   if (!practice || countingIn) return
   const f = practice.follower
-  let text = 'Listening, start anywhere'
+  let text = f instanceof CountFollower ? 'Listening, from the count-in' : 'Listening, start anywhere'
   if (f.locked && f.position >= 0) {
     const bpm = Math.round(60 / f.secondsPerQuarter)
     text = `Bar ${timeline[f.position].bar} · ♩ ≈ ${bpm}`
@@ -511,7 +546,7 @@ const tuner = tunerView(() => {
   metronomeUi.close()
   settingsPanel.hidden = true
   libraryPanel.hidden = true
-})
+}, () => (timeline.length ? { semitones: -timeline[0].transpose, name: (piece?.parts.find((p) => p.id === piece?.part) ?? piece?.parts[0])?.name ?? '' } : null))
 
 // --- the metronome: on its own, or with Listen, which hears its clicks and looks past them
 
@@ -1124,6 +1159,7 @@ const stand: Stand = {
       autoStop = true
       return
     }
+    if (clicks !== undefined) camera.showPage(0) // the guide's takes are of the whole step: Again starts from its top
     if (!(await startListening('microphone', countIn, clicks))) throw new Error(status.textContent || "Couldn't start the microphone.")
     autoStop = true
   },

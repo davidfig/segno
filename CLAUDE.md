@@ -17,6 +17,9 @@ Commands: `pnpm dev` (port 5240) · `pnpm typecheck` · `pnpm build` · `pnpm pr
 `src/practice/`: it must pass, and when a change makes things better, `practice:suite --update` keeps the gains.
 - `practice:suite [filter] [--update]` — practice:check on 23 cases (passages clean and rough, two tempos, skips
   (some next to the same note again), wrong double stops, and a metronome clicking), in parallel, against `tools/practice-baseline.json`.
+- `practice:count <folder of .musicxml>  [--old]` — scores played from a count-in with the right rhythm and unsure notes
+  (off pitch, cracked, airy, slower, beats lost), and how many land in the right place live and in the review; `--old`
+  follows by pitch, `SEEDS=11,12` picks others. Run it after any change to `count-follower.ts`.
 - `practice:check [fromBar toBar jumpAfter jumpTo [seed [secondsPerQuarter]]]` — a synthetic take with planted
   mistakes, held against what was put in. `ROUGH=all` (or `ROUGH=echo,detune,…`) makes it sound more like real playing
   (see `Roughness` in `synth.ts`); `LEAVE=567,601` also leaves out those events, `WRONG=571,590` plays them wrong;
@@ -116,6 +119,10 @@ Scan → user's own ai → MusicXML ──────────────�
     AudioNode, downsampled to ~24 kHz → `session.ts`, which runs `pitch-tracker.ts` (YIN, `yin.ts`, ported from
     music-companion) → `segmenter.ts` (frames → played notes) → `follower.ts` (live position, passes) and, on Stop,
     `review.ts` (per-pass alignment → not heard, a different note, intonation, rhythm).
+  - `count-follower.ts` — the follower for a take with a count-in (the guide's, a coach's): it goes by the beat and the
+    rhythm, not pitch, and takes the player at their word about the notes, so cracks, air and poor intonation don't lose
+    them; it never jumps back. The review then uses its places, and says "played X" only when a note is clearly another,
+    the take's own tuning allowed for. Listen on its own still follows by pitch (`follower.ts`), from anywhere.
   - `chroma.ts` — each frame's energy per note name. Where YIN isn't sure (two notes a little out of tune with each
     other), the segmenter names the frame from its two strongest note names; the follower and the review compare a
     note's chromagram with what each event should sound like, which tells double stops over a pedal apart. It also
@@ -143,7 +150,7 @@ Scan → user's own ai → MusicXML ──────────────�
 - `src/tuner/` — the tuner (Tuner button): the note being played, named as the chosen instrument reads it, and how many
   cents flat or sharp. `tuner.ts` (DOM-free) steadies the practice partner's pitch tracker, and reads notes above
   ~600 Hz again at the full input rate; `instruments.ts` has each instrument's transposition (written minus sounding
-  semitones); `tuner-view.ts` is the panel. In dev, `segno.tuner.open((ctx) => node)` tunes any AudioNode.
+  semitones); `tuner-view.ts` is the panel (set to the part on the stand until the player picks an instrument). In dev, `segno.tuner.open((ctx) => node)` tunes any AudioNode.
 - `src/guide/` — guided practice. `programme.ts` (DOM-free): a programme's blocks and steps for a given day (week,
   practice day, what's been played); the first is the trumpet comeback from David's vault note "Trumpet Comeback -
   Daily Routine and Leveled Pieces". Steps point at a public-library version id (`v-…`) or words from a My library
