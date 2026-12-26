@@ -317,8 +317,10 @@ export function guideView(stand: Stand, coach: Coach, openSettings: () => void) 
     set: (on) => stand.showReview(on),
   }
 
-  /** When the lips have rested from a take (Date.now): as long as it sounded, 10 s to 2 minutes, after its last note. */
-  const restedAt = (take: TakeResult) => take.playedUntil + Math.max(10, Math.min(120, take.voicedSeconds)) * 1000
+  /** When the lips have rested from a take (Date.now): as long as it sounded, 10 s to 2 minutes, after its last note.
+   *  0 if nothing was played. */
+  const restedAt = (take: TakeResult) =>
+    take.voicedSeconds && take.playedUntil + Math.max(10, Math.min(120, take.voicedSeconds)) * 1000
 
   async function runStep(block: BlockId, step: Step, kicker: string, ask: Coach['show'], stopped: () => boolean): Promise<Outcome | 'stopped' | 'closed'> {
     const started = performance.now()
@@ -437,7 +439,7 @@ export function guideView(stand: Stand, coach: Coach, openSettings: () => void) 
         kicker,
         title: step.title,
         text: `${take.summary}. ${places}`,
-        detail: `${kept} · ${Math.round(take.seconds)} s · rest is counting`,
+        detail: `${kept} · ${Math.round(take.seconds)} s${take.voicedSeconds ? ' · rest is counting' : ''}`,
         buttons: [
           { label: 'Next', value: 'next', primary: true },
           { label: 'Again', value: 'again' },
@@ -456,6 +458,7 @@ export function guideView(stand: Stand, coach: Coach, openSettings: () => void) 
       }
       // rest about as long as the sound lasted, counted from the last note: lips recover while the horn is down, so the
       // time spent on the review is rest too. A take of the player's own since then needs its rest as well
+      stand.stopListening('if played') // one still going when Next was tapped ends here
       const last = stand.state().lastTake ?? take
       const rest = Math.round((Math.max(restedAt(take), restedAt(last)) - Date.now()) / 1000)
       if (rest < 1) return 'done'
