@@ -478,6 +478,7 @@ function stopListening(showReview = true, endedBy: 'end' | 'stop' = 'stop') {
 function takeResult(session: PracticeSession, r: Review, endedBy: 'end' | 'stop'): TakeResult {
   const f = session.follower
   const m = metronomeUi.metronome
+  const lastNote = session.notes[session.notes.length - 1]
   return {
     title: [piece?.title ?? 'Untitled', describeExcerpt(excerptNow, sectionCount)].filter(Boolean).join(', '),
     pieceId: piece ? (piece.origin?.version ?? piece.id.replace(/^public:/, '')) : '',
@@ -492,6 +493,7 @@ function takeResult(session: PracticeSession, r: Review, endedBy: 'end' | 'stop'
     places: r.places.map((p) => ({ bar: p.bar, items: p.items.map((i) => (i.of > 1 ? `${i.text} (${i.times} of ${i.of} times)` : i.text)) })),
     endedBy,
     at: Date.now(),
+    playedUntil: Date.now() - (lastNote ? Math.max(0, session.now - lastNote.end) * 1000 : 0),
   }
 }
 

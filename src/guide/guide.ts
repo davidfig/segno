@@ -317,6 +317,9 @@ export function guideView(stand: Stand, coach: Coach, openSettings: () => void) 
     set: (on) => stand.showReview(on),
   }
 
+  /** When the lips have rested from a take (Date.now): as long as it sounded, 10 s to 2 minutes, after its last note. */
+  const restedAt = (take: TakeResult) => take.playedUntil + Math.max(10, Math.min(120, take.voicedSeconds)) * 1000
+
   async function runStep(block: BlockId, step: Step, kicker: string, ask: Coach['show'], stopped: () => boolean): Promise<Outcome | 'stopped' | 'closed'> {
     const started = performance.now()
     const elapsed = () => Math.round((performance.now() - started) / 1000)
@@ -434,7 +437,7 @@ export function guideView(stand: Stand, coach: Coach, openSettings: () => void) 
         kicker,
         title: step.title,
         text: `${take.summary}. ${places}`,
-        detail: `${kept} · ${Math.round(take.seconds)} s`,
+        detail: `${kept} · ${Math.round(take.seconds)} s · rest is counting`,
         buttons: [
           { label: 'Next', value: 'next', primary: true },
           { label: 'Again', value: 'again' },
@@ -451,12 +454,15 @@ export function guideView(stand: Stand, coach: Coach, openSettings: () => void) 
         stand.setTempo(tempo)
         continue
       }
-      // rest about as long as the sound lasted: lips recover while the horn is down
-      const rest = Math.max(10, Math.min(120, Math.round(take.voicedSeconds)))
+      // rest about as long as the sound lasted, counted from the last note: lips recover while the horn is down, so the
+      // time spent on the review is rest too. A take of the player's own since then needs its rest as well
+      const last = stand.state().lastTake ?? take
+      const rest = Math.round((Math.max(restedAt(take), restedAt(last)) - Date.now()) / 1000)
+      if (rest < 1) return 'done'
       const r = await ask({
         kicker,
         title: 'Rest',
-        text: 'Horn off the lips, as long as you played.',
+        text: 'Horn off the lips, as long as you played. Counted from your last note.',
         countdown: rest,
         countdownValue: 'done',
         buttons: [{ label: 'Skip rest', value: 'done' }],

@@ -19,6 +19,8 @@ export interface TakeResult {
   places: { bar: number; items: string[] }[]
   endedBy: 'end' | 'stop'
   at: number
+  /** When the last note stopped sounding (Date.now), a little before the take ended: rest counts from here. */
+  playedUntil: number
 }
 
 export interface StandState {
