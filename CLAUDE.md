@@ -19,7 +19,8 @@ Commands: `pnpm dev` (port 5240) · `pnpm typecheck` · `pnpm build` · `pnpm pr
   (some next to the same note again), wrong double stops, and a metronome clicking), in parallel, against `tools/practice-baseline.json`.
 - `practice:count <folder of .musicxml>  [--old]` — scores played from a count-in with the right rhythm and unsure notes
   (off pitch, cracked, airy, slower, beats lost), and how many land in the right place live and in the review; `--old`
-  follows by pitch, `SEEDS=11,12` picks others. Run it after any change to `count-follower.ts`.
+  follows by pitch, `SEEDS=11,12` picks others, `KIND=late` runs only some kinds. Run it after any change to
+  `count-follower.ts`, with `practice:entry`: how a take begins (in late, a stray sound first, an airy first note), note by note.
 - `practice:check [fromBar toBar jumpAfter jumpTo [seed [secondsPerQuarter]]]` — a synthetic take with planted
   mistakes, held against what was put in. `ROUGH=all` (or `ROUGH=echo,detune,…`) makes it sound more like real playing
   (see `Roughness` in `synth.ts`); `LEAVE=567,601` also leaves out those events, `WRONG=571,590` plays them wrong;

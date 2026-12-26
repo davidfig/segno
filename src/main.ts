@@ -462,7 +462,9 @@ function endAfterLastNote() {
     // the last note or two not heard: over once they are well past due and nothing sounds
     const quiet = session.now - (session.notes[session.notes.length - 1]?.end ?? session.now)
     const past = -f.timeUntil(end, session.now) - timeline[end].dur * f.secondsPerQuarter
-    if (f.position >= end - 2 && !session.segmenter.sounding && quiet > 4 && past > 4) return stopListening(true, 'end')
+    // (one note alone may be a stray sound before the entrance)
+    const under = (f.passes[0]?.first ?? 0) < f.position
+    if (under && f.position >= end - 2 && !session.segmenter.sounding && quiet > 4 && past > 4) return stopListening(true, 'end')
   }
   if (reachedEnd === null && f.locked && f.position === timeline.length - 1) reachedEnd = session.now
   if (reachedEnd === null) return

@@ -10,6 +10,9 @@
  * cracked attack that looked like the next note is put right by the notes after it. What costs: a gap longer or shorter
  * than the score's, an event with no note, a note with no event, and a little for a note of another name. It never goes
  * back: playing a passage again is another take.
+ *
+ * The count says where the music starts, and the first note heard says when: a player who comes in late starts from the
+ * first event all the same, with the metronome or without, unless something without a pitch was heard as it was due.
  */
 import { eventPitchClasses, type FollowUpdate, type Pass } from './follower'
 import type { ScoreEvent } from './score'
@@ -32,6 +35,7 @@ const EXTRA_SAME = 0.35 // …of the same name as the note before it, which most
 const MISSED = 0.6 // an event of a quarter or more with no note heard; shorter ones by their length, as lateness is by time…
 const MISSED_LEAST = 0.2
 const MISSED_UNCLEAR = 0.2 // …when there was sound just then with no pitch in it (air)
+const MISSED_AIRY_IN = 0.04 // …and at the start, when it lasted like a note: under LATE_IN, so it was the first note, not a late one
 const CLICKING = 0.35 // share of that when the metronome is heard, which says how many beats went by
 const EXTRA_AFTER = 1 // a note the score doesn't have, when it comes past the next event's time by the metronome heard
 const LATE = 0.8 // per quarter later than the score's gap (less, over a long gap)…
@@ -39,6 +43,7 @@ const LATE_MOST = 1.3 // …and at most: a stumble or a breath can last as long 
 const EARLY = 3 // per share of the gap that is missing
 const TIME_SLACK = 0.1
 const AFTER_REST = 0.4 // what lateness costs after a rest of two quarters or more, or at the start: entries aren't exact
+const LATE_IN = 0.15 // …and at most for the first note, under MISSED_LEAST: however late it is, it's the first note
 const REST = 2
 const NEAR = 0.7 // semitones off that count as the note written
 const NEXT = 1.5 // …and as its neighbour
@@ -152,7 +157,7 @@ export class CountFollower {
           spq,
           pair: { note: id, event: k, before: way.pair },
         })
-        missed += this.missing(way, k) * (clicking ? CLICKING : 1)
+        missed += this.missing(way, k) * (clicking && way.pair ? CLICKING : 1)
       }
     }
     this.ways = next
@@ -193,7 +198,7 @@ export class CountFollower {
       const free = !before || e.q - (before.q + before.dur) >= REST || k === this.timeline.length - 1
       const late = (LATE * Math.max(0, off - TIME_SLACK)) / Math.sqrt(Math.max(1, dq))
       // with the metronome heard, time passes: beats left out are beats gone, not a pause
-      cost = clicking && !start ? late : Math.min(LATE_MOST, late) * (free ? AFTER_REST : 1)
+      cost = start ? Math.min(LATE_IN, late * AFTER_REST) : clicking ? late : Math.min(LATE_MOST, late) * (free ? AFTER_REST : 1)
     } else if (dq < 1e-6 || start) {
       cost = Math.min(LATE_MOST, LATE * Math.max(0, -off - TIME_SLACK))
     } else {
@@ -222,7 +227,9 @@ export class CountFollower {
       else hi = mid
     }
     for (; lo < this.unclear.length && this.unclear[lo].start < due + 0.3; lo++) {
-      if (this.unclear[lo].end - this.unclear[lo].start > 0.05) return MISSED_UNCLEAR
+      const lasted = this.unclear[lo].end - this.unclear[lo].start
+      if (!way.pair && lasted >= Math.min(0.35, (this.timeline[k].dur * way.spq) / 2)) return MISSED_AIRY_IN
+      if (lasted > 0.05) return MISSED_UNCLEAR
     }
     return Math.max(MISSED_LEAST, MISSED * Math.min(1, this.timeline[k].dur))
   }

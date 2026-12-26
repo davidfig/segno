@@ -30,6 +30,7 @@ export interface TruthNote {
   /** Semitones away it cracked to first, and whether it was mostly air (see `Unsteady`). */
   crack?: number
   airy?: boolean
+  muted?: boolean
 }
 
 export interface SynthTake {
@@ -70,6 +71,10 @@ export interface Unsteady {
   tempo: number
   /** Share of notes with a stumble before them: a beat or so lost. */
   stumble: number
+  /** Quarters after the beat counted in that the first note comes. */
+  entry: number
+  /** A practice mute: a tenth of the level, a nasal tone with little fundamental, and breath under it. */
+  muted: boolean
 }
 
 export const ROUGHNESS: (keyof Roughness)[] = ['echo', 'weakFundamental', 'detune', 'scoop', 'bowNoise', 'rubato']
@@ -153,7 +158,7 @@ export function synthTake(timeline: ScoreEvent[], options: SynthOptions): SynthT
 
   const mistakes: Mistake[] = []
   const notes: TruthNote[] = []
-  let t = LEAD_IN
+  let t = LEAD_IN + (unsteady?.entry ?? 0) * spq
   for (let k = 0; k < order.length; k++) {
     const e = timeline[order[k]]
     if (k > 0) {
@@ -213,6 +218,7 @@ export function synthTake(timeline: ScoreEvent[], options: SynthOptions): SynthT
       note.midi = midi.map((m) => m + off)
       if (shaky() < (unsteady.crack ?? 0)) note.crack = [-5, 4, 5, 7][Math.floor(shaky() * 4)]
       if (shaky() < (unsteady.airy ?? 0)) note.airy = true
+      if (unsteady.muted) note.muted = true
     }
     notes.push(note)
   }
@@ -247,8 +253,9 @@ function render(
 ) {
   const start = Math.round(note.start * rate)
   const length = Math.round((note.end - note.start + RELEASE) * rate)
-  const level = (0.22 / Math.sqrt(note.midi.length)) * (note.airy ? 0.12 : 1)
-  if (note.airy) for (let i = 0; i < length && start + i < out.length; i++) out[start + i] += (roughRandom() - 0.5) * 0.09
+  const level = (0.22 / Math.sqrt(note.midi.length)) * (note.airy ? 0.12 : 1) * (note.muted ? 0.1 : 1)
+  if (note.muted) for (let i = 0; i < length && start + i < out.length; i++) out[start + i] += (roughRandom() - 0.5) * 0.004
+  if (note.airy) for (let i = 0; i < length && start + i < out.length; i++) out[start + i] += (roughRandom() - 0.5) * (note.muted ? 0.012 : 0.09)
   const vibratoRate = 5 + random()
   if (rough.bowNoise) {
     // a scratch as the bow bites (~30 ms), then a little hiss under the note; differenced noise, so it is bright
@@ -271,6 +278,8 @@ function render(
       amps[0] *= weak
       amps[1] *= Math.sqrt(weak)
     }
+    // a stem-out Harmon-like mute: a weak fundamental, a hump around 1.5 kHz, little above it
+    if (note.muted) for (let p = 0; p < PARTIALS; p++) amps[p] = 0.12 + 0.6 * Math.exp(-(((f0 * (p + 1) - 1500) / 700) ** 2))
     let phase = random() * Math.PI * 2
     for (let i = 0; i < length && start + i < out.length; i++) {
       const s = i / rate

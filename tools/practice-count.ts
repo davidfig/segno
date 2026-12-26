@@ -1,12 +1,12 @@
 /**
  * Following by the count-in: practice scores played with the right rhythm and unsure notes (off pitch, cracked, airy,
- * slower than the count, a beat lost here and there), through the app's own pipeline, with the place Segno gives each
+ * slower than the count, a beat lost here and there, coming in late, a practice mute), through the app's own pipeline, with the place Segno gives each
  * note held against the one it was played for.
  *
  *   pnpm practice:count <folder of .musicxml files> [--old]
  *
  * Each file's first few sections are played with several seeds. --old follows by pitch, as a take with no count-in
- * does. Reports, per score and kind of playing: notes put in the right place live, and in the review.
+ * does. SEEDS=11,12 plays others, KIND=late only some kinds. Reports, per score and kind of playing: notes put in the right place live, and in the review.
  */
 import { execFile } from 'node:child_process'
 import { readdirSync, readFileSync } from 'node:fs'
@@ -21,14 +21,20 @@ const RATE = 24000
 // SEEDS=11,12 plays others than the ones it was tuned on
 const SEEDS = (process.env.SEEDS ?? '1,2').split(',').map(Number)
 const SECTIONS = 2
-const KINDS: Record<string, Partial<Unsteady>> = {
+const ALL: Record<string, Partial<Unsteady>> = {
   steady: {},
   'drops a bar': { tuning: 30, wander: 45 },
   'off pitch': { tuning: 30, wander: 45 },
   'cracks, airy': { tuning: 30, wander: 35, crack: 0.2, airy: 0.12 },
   'slower than the count': { tuning: 30, wander: 45, crack: 0.1, airy: 0.05, tempo: 0.87 },
   'lost beats': { tuning: 30, wander: 45, crack: 0.1, airy: 0.05, stumble: 0.06 },
+  'late in': { tuning: 30, wander: 45 },
+  'late, clicks': { tuning: 30, wander: 45 },
+  'late, muted': { tuning: 30, wander: 60, crack: 0.15, airy: 0.1, muted: true },
 }
+// KIND=late runs only the kinds with that in their name
+const KINDS = Object.fromEntries(Object.entries(ALL).filter(([k]) => k.includes(process.env.KIND ?? '')))
+const ENTRIES = [2.5, 1, 5] // quarters after the count that the "late" kinds come in, by seed
 
 const args = process.argv.slice(2)
 const old = args.includes('--old')
@@ -87,13 +93,14 @@ for (const file of readdirSync(folder).filter((f) => f.endsWith('.musicxml') && 
     const sum = [0, 0, 0, 0]
     // out for bar 5 and back in with the metronome, which is on
     const drops = kind === 'drops a bar'
+    const clicking = drops || kind === 'late, clicks'
     for (const timeline of parts) {
       // the first bars only: long enough to get lost in
       const toBar = Math.min(timeline[timeline.length - 1].bar, 20)
       const part = timeline.filter((e) => e.bar <= toBar)
       for (const seed of SEEDS) {
-        const take = synthTake(part, { sampleRate: RATE, fromBar: 1, toBar, secondsPerQuarter: 1, transpose: 0, seed, unsteady, leaveOut: drops ? part.filter((e) => e.bar === 5).map((e) => e.index) : undefined })
-        const session = new PracticeSession(part, RATE, old ? undefined : { q: 0, secondsPerQuarter: 1, at: () => 0.6, clicking: () => drops })
+        const take = synthTake(part, { sampleRate: RATE, fromBar: 1, toBar, secondsPerQuarter: 1, transpose: 0, seed, unsteady: kind.startsWith('late') ? { ...unsteady, entry: ENTRIES[seed % 3] } : unsteady, leaveOut: drops ? part.filter((e) => e.bar === 5).map((e) => e.index) : undefined })
+        const session = new PracticeSession(part, RATE, old ? undefined : { q: 0, secondsPerQuarter: 1, at: () => 0.6, clicking: () => clicking })
         const live: { time: number; index: number }[] = []
         session.onNote = (note) => live.push({ time: note.start, index: session.follower.locked ? session.follower.position : -1 })
         for (let i = 0; i < take.samples.length; i += 1024) session.push(take.samples.subarray(i, i + 1024))
