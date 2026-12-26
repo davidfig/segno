@@ -178,7 +178,7 @@ export class Metronome {
   private last: Beat | null = null
   private countInOnly = false
   /** The first beat after the count-in: when it sounds, on the audio clock, and its place in quarters. */
-  downbeat: { time: number; q: number } | null = null
+  downbeat: { time: number; q: number; bar: number } | null = null
   private startBar = 0
   private starts: number[] = []
 
@@ -292,6 +292,7 @@ export class Metronome {
     this.downbeat = {
       time: time + countIn * this.beatLength(this.startBar),
       q: this.barStart(this.startBar) + (first ? first.firstBeat * first.meter.beatQuarters - first.offset : 0),
+      bar: this.barStart(this.startBar),
     }
     this.booked = []
     this.last = null

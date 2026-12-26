@@ -1,6 +1,6 @@
 /**
  * Following by the count: where the player is from the beat counted in and the rhythm of what is heard since, for a take
- * that starts where the count-in says (the guide's, a coach's). The other follower (`follower.ts`) goes by pitch, so
+ * that starts where the count-in says (the guide's, a coach's, Listen's when it counts in). The other follower (`follower.ts`) goes by pitch, so
  * someone can start anywhere; it loses a player whose notes are off pitch, crack or are half air, and can't place a
  * line on one note at all. Here the player is taken at their word: the note heard when an event is due is that event,
  * whatever its pitch, and pitch only leans between places the rhythm likes about equally.
@@ -22,6 +22,8 @@ import type { PlayedNote, Unclear } from './segmenter'
 export interface Count {
   /** Quarters from the start of the music that the count-in leads to. */
   q: number
+  /** Where the bar it leads to starts, in the same quarters: a pickup's notes can come before `q`, but never an earlier bar's. */
+  bar: number
   secondsPerQuarter: number
   /** When that beat falls, seconds on the session's clock, or null while that isn't known yet. */
   at: () => number | null
@@ -114,11 +116,12 @@ export class CountFollower {
       // before the metronome has started, nothing has been counted in: not part of the take
       const at = this.count.at()
       if (at === null) return null
-      const { q, secondsPerQuarter } = this.count
+      const { q, bar, secondsPerQuarter } = this.count
       const { clicking } = this.count
       const { clicked } = this
       this.count = {
         q,
+        bar,
         secondsPerQuarter,
         at: () => at,
         clicking: (n) => {
@@ -127,8 +130,8 @@ export class CountFollower {
         },
       }
       this.due = dueFrom(this.timeline, q)
-      // the page on the stand may be a later one: from the first event there (or a pickup shorter than a beat)
-      const from = this.timeline.findIndex((e) => e.q > q - 1 + 1e-6)
+      // the page on the stand may be a later one: from the first event there
+      const from = this.timeline.findIndex((e) => e.q >= bar - 1e-6)
       const before = (from < 0 ? this.timeline.length : from) - 1
       this.ways.set(before, { cost: 0, event: before, time: at, spq: this.count.secondsPerQuarter, pair: null })
     }
@@ -226,11 +229,15 @@ export class CountFollower {
       if (this.unclear[mid].end < due - 0.3) lo = mid + 1
       else hi = mid
     }
+    let heard = false
     for (; lo < this.unclear.length && this.unclear[lo].start < due + 0.3; lo++) {
       const lasted = this.unclear[lo].end - this.unclear[lo].start
-      if (!way.pair && lasted >= Math.min(0.35, (this.timeline[k].dur * way.spq) / 2)) return MISSED_AIRY_IN
-      if (lasted > 0.05) return MISSED_UNCLEAR
+      const half = (this.timeline[k].dur * way.spq) / 2
+      // (begun as this event was due, so that one breath isn't several short notes)
+      if (!way.pair && lasted >= Math.min(0.35, half) && Math.abs(this.unclear[lo].start - due) < Math.min(0.3, half)) return MISSED_AIRY_IN
+      if (lasted > 0.05) heard = true
     }
+    if (heard) return MISSED_UNCLEAR
     return Math.max(MISSED_LEAST, MISSED * Math.min(1, this.timeline[k].dur))
   }
 

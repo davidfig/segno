@@ -100,7 +100,7 @@ for (const file of readdirSync(folder).filter((f) => f.endsWith('.musicxml') && 
       const part = timeline.filter((e) => e.bar <= toBar)
       for (const seed of SEEDS) {
         const take = synthTake(part, { sampleRate: RATE, fromBar: 1, toBar, secondsPerQuarter: 1, transpose: 0, seed, unsteady: kind.startsWith('late') ? { ...unsteady, entry: ENTRIES[seed % 3] } : unsteady, leaveOut: drops ? part.filter((e) => e.bar === 5).map((e) => e.index) : undefined })
-        const session = new PracticeSession(part, RATE, old ? undefined : { q: 0, secondsPerQuarter: 1, at: () => 0.6, clicking: () => clicking })
+        const session = new PracticeSession(part, RATE, old ? undefined : { q: 0, bar: 0, secondsPerQuarter: 1, at: () => 0.6, clicking: () => clicking })
         const live: { time: number; index: number }[] = []
         session.onNote = (note) => live.push({ time: note.start, index: session.follower.locked ? session.follower.position : -1 })
         for (let i = 0; i < take.samples.length; i += 1024) session.push(take.samples.subarray(i, i + 1024))

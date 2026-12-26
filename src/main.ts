@@ -336,6 +336,8 @@ let turnedAheadFrom = -1
 let lastStatus = ''
 /** Listen started the metronome (to count in), so Stop stops it too. */
 let metronomeForListen = false
+/** During a take that is counted in: note where the count leads, which a tempo change while it counts moves. */
+let noteCount: () => void = () => {}
 /** The metronome is counting in: the status line shows the count, not the follower. */
 let countingIn = false
 /** When this take started listening (performance.now), and whether it ends by itself after the last note. */
@@ -361,10 +363,15 @@ async function startListening(source: Source, countIn?: boolean, clicks?: boolea
   listenButton.textContent = 'Stop'
   listenButton.classList.add('on')
   status.textContent = 'Starting…'
-  // the guide or a coach counts in a bar: the take starts where that leads, and is followed by the beat, not by pitch
-  const countsIn = !!countIn && (clicks !== undefined || !metronomeUi.metronome.running)
+  // a bar counted in (by the guide, a coach, or Listen when it is set to): the take starts where that leads, and is
+  // followed by the beat, not by pitch. With no count-in, a metronome already going included, it goes by pitch
+  const { listenMode } = metronomeUi
+  const countsIn =
+    countIn === undefined
+      ? source === 'microphone' && !metronomeUi.metronome.running && listenMode !== 'off'
+      : countIn && (clicks !== undefined || !metronomeUi.metronome.running)
   // (kept here once known: after a count-in alone the metronome stops before the beat it leads to)
-  let led: { time: number; q: number; secondsPerQuarter: number } | null = null
+  let led: { time: number; q: number; bar: number; secondsPerQuarter: number } | null = null
   let counting = false
   const lead = () => {
     const { metronome } = metronomeUi
@@ -374,6 +381,9 @@ async function startListening(source: Source, countIn?: boolean, clicks?: boolea
   const count: Count = {
     get q() {
       return lead()?.q ?? 0
+    },
+    get bar() {
+      return lead()?.bar ?? 0
     },
     get secondsPerQuarter() {
       return lead()?.secondsPerQuarter ?? 1
@@ -395,18 +405,14 @@ async function startListening(source: Source, countIn?: boolean, clicks?: boolea
   }
   const session = practice
   const metronome = metronomeUi.metronome
-  if (countIn !== undefined) {
-    // the guide or a coach asked: count in a bar, or not at all. The guide's card says whether it clicks on through the
-    // take (`clicks`); for a coach it does, unless the player chose only the count-in for Listen
-    if (countsIn) {
-      metronomeForListen = true
-      await metronomeUi.start(1, clicks === undefined && metronomeUi.listenMode === 'count', clicks === false)
-      counting = true
-      lead()
-    }
-  } else if (source === 'microphone' && !metronome.running && metronomeUi.listenMode !== 'off') {
+  if (countsIn) {
+    // the guide's card says whether it clicks on through the take (`clicks`); otherwise it does, unless Listen is set to
+    // count in only
     metronomeForListen = true
-    await metronomeUi.start(1, metronomeUi.listenMode === 'count')
+    await metronomeUi.start(1, clicks === undefined && listenMode === 'count', clicks === false)
+    counting = true
+    lead()
+    noteCount = lead
   }
   if (practice !== session) return false // stopped while the metronome was starting
   // the tempo the player is keeping to, until the follower has heard enough to say
@@ -492,6 +498,7 @@ function stopListening(showReview = true, endedBy: 'end' | 'stop' = 'stop') {
   autoStop = false
   if (metronomeForListen || metronomeUi.metronome.quiet) metronomeUi.stop()
   metronomeForListen = false
+  noteCount = () => {}
   countingIn = false
   practice = null
   lastStatus = ''
@@ -558,7 +565,10 @@ const metronomeUi = metronomeView(
   () => (scene?.measures.find((m) => m.page === camera.page)?.index ?? 0) + 1,
 )
 refreshMetronome = () => metronomeUi.refresh()
-metronomeUi.metronome.onSchedule = (beat) => listener.click(beat.time)
+metronomeUi.metronome.onSchedule = (beat) => {
+  noteCount()
+  listener.click(beat.time)
+}
 // during a take the panel's button mutes and unmutes, so the clicks come back in time; the guide's card says the same
 metronomeUi.onSwitch = (on) => {
   if (practice && guide.running) guide.clicksSwitched(on)

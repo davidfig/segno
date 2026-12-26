@@ -120,10 +120,10 @@ Scan → user's own ai → MusicXML ──────────────�
     AudioNode, downsampled to ~24 kHz → `session.ts`, which runs `pitch-tracker.ts` (YIN, `yin.ts`, ported from
     music-companion) → `segmenter.ts` (frames → played notes) → `follower.ts` (live position, passes) and, on Stop,
     `review.ts` (per-pass alignment → not heard, a different note, intonation, rhythm).
-  - `count-follower.ts` — the follower for a take with a count-in (the guide's, a coach's): it goes by the beat and the
-    rhythm, not pitch, and takes the player at their word about the notes, so cracks, air and poor intonation don't lose
+  - `count-follower.ts` — the follower for a take with a count-in (the guide's, a coach's, or Listen's when it is
+    set to count in): it goes by the beat and the rhythm, not pitch, and takes the player at their word about the notes, so cracks, air and poor intonation don't lose
     them; it never jumps back. The review then uses its places, and says "played X" only when a note is clearly another,
-    the take's own tuning allowed for. Listen on its own still follows by pitch (`follower.ts`), from anywhere.
+    the take's own tuning allowed for. Listen without a count-in follows by pitch (`follower.ts`), from anywhere.
   - `chroma.ts` — each frame's energy per note name. Where YIN isn't sure (two notes a little out of tune with each
     other), the segmenter names the frame from its two strongest note names; the follower and the review compare a
     note's chromagram with what each event should sound like, which tells double stops over a pedal apart. It also
