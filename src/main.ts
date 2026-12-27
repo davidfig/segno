@@ -565,10 +565,8 @@ const metronomeUi = metronomeView(
   () => (scene?.measures.find((m) => m.page === camera.page)?.index ?? 0) + 1,
 )
 refreshMetronome = () => metronomeUi.refresh()
-metronomeUi.metronome.onSchedule = (beat) => {
-  noteCount()
-  listener.click(beat.time)
-}
+metronomeUi.metronome.onSchedule = (beat) => listener.click(beat.time)
+metronomeUi.metronome.onBook = () => noteCount()
 // during a take the panel's button mutes and unmutes, so the clicks come back in time; the guide's card says the same
 metronomeUi.onSwitch = (on) => {
   if (practice && guide.running) guide.clicksSwitched(on)

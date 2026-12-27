@@ -47,6 +47,7 @@ const TIME_SLACK = 0.1
 const AFTER_REST = 0.4 // what lateness costs after a rest of two quarters or more, or at the start: entries aren't exact
 const LATE_IN = 0.15 // …and at most for the first note, under MISSED_LEAST: however late it is, it's the first note
 const REST = 2
+const BAR_SLACK = 0.05 // quarters: the bar map sums the file's durations, which can drift some thousandths from Verovio's onsets
 const NEAR = 0.7 // semitones off that count as the note written
 const NEXT = 1.5 // …and as its neighbour
 const PITCH_NEXT = 0.2
@@ -131,7 +132,7 @@ export class CountFollower {
       }
       this.due = dueFrom(this.timeline, q)
       // the page on the stand may be a later one: from the first event there
-      const from = this.timeline.findIndex((e) => e.q >= bar - 1e-6)
+      const from = this.timeline.findIndex((e) => e.q >= bar - BAR_SLACK)
       const before = (from < 0 ? this.timeline.length : from) - 1
       this.ways.set(before, { cost: 0, event: before, time: at, spq: this.count.secondsPerQuarter, pair: null })
     }

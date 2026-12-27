@@ -34,6 +34,8 @@ for (const clicks of [false, true]) {
     const at = tl.filter((e) => e.q >= 8).slice(0, 7)
     for (const e of [-0.05, 0.05, 0.5, 3]) run(`${n}, page 2, in ${e} late${c}`, tl, at.map((x) => [x.q - 8 + e, x.index]), clicks, 0, [], 8)
   }
+  // the bar map and the timeline can differ by some thousandths of a quarter
+  run(`8ths, page 2, its bar a hair after its first note${c}`, lines['one note, 8ths'], lines['one note, 8ths'].slice(16, 23).map((x) => [x.q - 8, x.index]), clicks, 0, [], 8.004)
   const pickup = Array.from({ length: 20 }, (_, i) => ev(i / 2, i, 60, 0.5))
   for (const q of [0.5, -0.5]) for (const e of [0, 1]) run(`pickup, counted to ${q}, in ${e} late${c}`, pickup, pickup.slice(0, 7).map((x) => [x.q - q + e, x.index]), clicks, 0, [], q, 0)
 }

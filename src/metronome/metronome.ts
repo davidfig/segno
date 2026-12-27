@@ -160,6 +160,8 @@ export class Metronome {
   muted = false
   /** Every beat as it is booked, ahead of time: for the listener, which needs to know about each click. */
   onSchedule: (beat: Beat) => void = () => {}
+  /** Every beat as it is booked, heard or not: from then on its time is fixed. */
+  onBook: (beat: Beat) => void = () => {}
   /** Every beat as it sounds (near enough: on the next animation frame after), for a light that pulses with it. */
   onBeat: (beat: Beat) => void = () => {}
   /** It stopped by itself, after a count-in alone. */
@@ -428,6 +430,7 @@ export class Metronome {
         this.onSchedule(beat)
       }
       this.booked.push(beat)
+      this.onBook(beat)
       const index = next.index + 1
       if (beat.countIn) {
         if (index < next.countIn) next.place = null
