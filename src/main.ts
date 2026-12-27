@@ -329,6 +329,10 @@ function updateOverlay() {
 // --- listening
 
 const listener = new Listener()
+listener.onLost = () => {
+  stopListening() // what was heard until then counts
+  status.textContent = 'The microphone went away: press Listen to start again'
+}
 let practice: PracticeSession | null = null
 let review: Review | null = null
 /** The page the player was last heard on, and the page turned ahead from (so it isn't turned back to). */
@@ -356,7 +360,7 @@ async function startListening(source: Source, countIn?: boolean, clicks?: boolea
   if (!timeline.length) return false
   takeStarted = performance.now()
   reachedEnd = null
-  tuner.close()
+  tuner.duringTake(true)
   clearReview()
   followIndex = null
   followPage = -1
@@ -496,6 +500,7 @@ function showFollowStatus() {
 
 function stopListening(showReview = true, endedBy: 'end' | 'stop' = 'stop') {
   const session = listener.stop()
+  tuner.duringTake(false)
   autoStop = false
   if (metronomeForListen || metronomeUi.metronome.quiet) metronomeUi.stop()
   metronomeForListen = false
@@ -549,11 +554,9 @@ listenButton.addEventListener('click', () => {
   else startListening('microphone')
 })
 
-// --- the tuner: it and the practice partner take turns with the microphone
+// --- the tuner: it and the practice partner can listen at the same time
 
-const tuner = tunerView(() => {
-  if (listenButton.classList.contains('on')) stopListening()
-}, () => (timeline.length ? { semitones: -timeline[0].transpose, name: (piece?.parts.find((p) => p.id === piece?.part) ?? piece?.parts[0])?.name ?? '' } : null))
+const tuner = tunerView(() => (timeline.length ? { semitones: -timeline[0].transpose, name: (piece?.parts.find((p) => p.id === piece?.part) ?? piece?.parts[0])?.name ?? '' } : null))
 
 // --- the metronome: on its own, or with Listen, which hears its clicks and looks past them
 
@@ -1029,6 +1032,7 @@ async function show(xml: string) {
   )
   if (!engraved || call !== showing) return
   timeline = engraved.timeline
+  tuner.matchPart() // it may be open already
   placeEvents()
   updateOverlay()
   listenButton.disabled = !timeline.length

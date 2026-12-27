@@ -107,11 +107,12 @@ Scan → user's own ai → MusicXML ──────────────�
   type-ahead), used instead of `<select>` everywhere so it looks and works the same in every browser and on phones.
   Use it for any new picker; options from code go through `setOptions`, and `change` fires only when the user picks.
 - `src/ui/dialog.ts` — the dialog Practice, the coach card, the metronome and the tuner share (`makeDialog`): a bar with
-  a pin and an ×, over a body that scrolls. It opens pinned, in `#dock`, and takes room: `src/view/dock-place.ts` puts
-  the dock where the music keeps its size (beside the pages, on blank paper under the last line, or above) and the
-  camera fits the pages in the rest. Dragged by its bar or unpinned, it floats and takes none. A panel opening pinned
-  closes the one pinned before it; the coach card stays. Use it for any new panel that is open while playing, with a
-  shallow layout for a dock that isn't `side`.
+  a pin and an ×, over a body that scrolls. Pinned, it stands in `#dock` and takes room: `src/view/dock-place.ts` puts
+  the dock where the music keeps its size (one or two columns beside the pages, on blank paper under the last line, or
+  above) and the camera fits the pages in the rest. Dragged by its bar or unpinned, it floats and takes none. It opens
+  where it was left in this browser (`segno.dialogs`), pinned the first time, and all can be open at once. Use it for
+  any new panel that is open while playing, with a shallow layout for a dock that isn't `side` and a `.tight` one with
+  its main controls first.
 - `src/geometry/` — `matrix.ts` (2D affine, SVG order), `path.ts` (SVG path → flattened contours, all commands).
 - `src/render/renderer.ts` — WebGL2. Glyphs and fills: stencil-then-cover nonzero fills from outlines, instanced per
   glyph, so they stay sharp at any zoom (no atlas). Lines: instanced quads with a one-device-pixel minimum width.
@@ -157,7 +158,7 @@ Scan → user's own ai → MusicXML ──────────────�
 - `src/tuner/` — the tuner (Tuner button): the note being played, named as the chosen instrument reads it, and how many
   cents flat or sharp. `tuner.ts` (DOM-free) steadies the practice partner's pitch tracker, and reads notes above
   ~600 Hz again at the full input rate; `instruments.ts` has each instrument's transposition (written minus sounding
-  semitones); `tuner-view.ts` is the panel (set to the part on the stand until the player picks an instrument). In dev, `segno.tuner.open((ctx) => node)` tunes any AudioNode.
+  semitones); `tuner-view.ts` is the panel (set to the part on the stand until the player picks an instrument). It and Listen can both run: `capture.ts` opens the microphone once and shares it. In dev, `segno.tuner.open((ctx) => node)` tunes any AudioNode.
 - `src/guide/` — guided practice. `programme.ts` (DOM-free): a programme's blocks and steps for a given day (week,
   practice day, what's been played); the first is the trumpet comeback from David's vault note "Trumpet Comeback -
   Daily Routine and Leveled Pieces". Steps point at a public-library version id (`v-…`) or words from a My library

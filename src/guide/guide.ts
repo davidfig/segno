@@ -75,7 +75,7 @@ export function guideView(stand: Stand, coach: Coach, openSettings: () => void) 
   const panel = document.createElement('aside')
   panel.id = 'practice'
   panel.setAttribute('aria-label', 'Practice')
-  const dialog = makeDialog(panel, { title: 'Practice', onClose: () => setOpen(false) })
+  const dialog = makeDialog(panel, { title: 'Practice', onClose: () => setOpen(false), column: 0 })
   let running: BlockId | null = null
   /** Which run of a block is the current one: another block starting, or the player closing the card, ends the last. */
   let currentRun = 0
@@ -216,7 +216,7 @@ export function guideView(stand: Stand, coach: Coach, openSettings: () => void) 
     })
     if (!v) return null
     await setCheckIn(v as Lips)
-    coach.hide(!!running)
+    coach.hide()
     return v as Lips
   }
 

@@ -18,6 +18,11 @@ export class Listener {
   private capture = new Capture()
   private clicks: number[] = []
 
+  /** The microphone went away (unplugged, or taken) while listening. */
+  set onLost(fn: () => void) {
+    this.capture.onLost = fn
+  }
+
   get listening() {
     return this.session !== null
   }

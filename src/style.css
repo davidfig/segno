@@ -324,6 +324,44 @@ body {
   justify-content: flex-start;
 }
 
+/* the dock's two columns are one, except in a wide dock */
+.dock-column {
+  display: contents;
+}
+
+#dock.wide {
+  flex-flow: row nowrap;
+  width: max-content;
+}
+
+#dock.wide .dock-column {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 8px;
+  width: 280px;
+}
+
+/* nothing in the first: those in the second stand side by side */
+/* (contents, not none: a floating dialog is still in there) */
+#dock.wide .dock-column:first-child:not(:has(.pinned:not([hidden]))) {
+  display: contents;
+
+  & + .dock-column {
+    flex-direction: row;
+    align-items: flex-start;
+    width: max-content;
+  }
+  & + .dock-column .pinned {
+    width: 280px;
+  }
+}
+
+/* more than fits even so: each keeps a usable height, and the column scrolls */
+#dock.tight:not(.wide) {
+  overflow-y: auto;
+}
+
 #dock[data-dock="paper"] {
   top: auto;
   bottom: 56px;
@@ -357,18 +395,18 @@ body {
   box-shadow: 0 12px 36px rgba(40, 30, 15, 0.32);
 }
 
-#dock[data-dock="side"] > .pinned {
+#dock[data-dock="side"] .pinned {
   width: auto;
-  min-height: 0;
+  min-height: min(150px, 100%);
   max-height: 100%;
 }
 
 /* the coach card keeps its height; a panel under it scrolls */
-#dock[data-dock="side"] > #coach.pinned {
+#dock[data-dock="side"] #coach.pinned {
   flex-shrink: 0;
 }
 
-#dock:not([data-dock="side"]) > .pinned {
+#dock:not([data-dock="side"]) .pinned {
   max-height: 45vh;
 }
 
@@ -663,6 +701,11 @@ body {
   cursor: pointer;
 }
 
+#tuner-tone-play:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
 #tuner-tone-play[aria-pressed='true'] {
   border-color: #2f8f8a;
   background: #2f8f8a;
@@ -670,20 +713,32 @@ body {
 }
 
 /* in the dock beside the music: narrower */
-#dock[data-dock="side"] > #tuner.pinned .tuner-choices {
+#dock[data-dock="side"] #tuner.pinned .tuner-choices {
   flex-wrap: wrap;
 }
 
-#dock[data-dock="side"] > #tuner.pinned #tuner-note {
+#dock[data-dock="side"] #tuner.pinned #tuner-note {
   font-size: 64px;
 }
 
+/* short of height: the reading first */
+#dock.tight #tuner.pinned {
+  & .dialog-body { display: flex; flex-direction: column; }
+  & .dialog-body > * { flex-shrink: 0; }
+  & .tuner-choices { order: 1; margin: 10px 0 0; }
+  & #tuner-strings { order: 2; }
+  & .tuner-tone { order: 3; }
+  & #tuner-note { font-size: 44px; }
+  & #tuner-meter { height: 32px; margin: 6px 0 4px; }
+  & #tuner-trace { height: 44px; }
+}
+
 /* above or below the music: shallow, the note beside the meter */
-#dock:not([data-dock="side"]) > #tuner.pinned {
+#dock:not([data-dock="side"]) #tuner.pinned {
   width: 560px;
 }
 
-#dock:not([data-dock="side"]) > #tuner.pinned .dialog-body {
+#dock:not([data-dock="side"]) #tuner.pinned .dialog-body {
   display: grid;
   grid-template: "choices choices" auto "note meter" auto "note scale" auto "other trace" auto "says trace" auto "strings strings" auto "tone tone" auto / 40% 1fr;
   align-items: center;
@@ -691,7 +746,7 @@ body {
   padding-bottom: 10px;
 }
 
-#dock:not([data-dock="side"]) > #tuner.pinned {
+#dock:not([data-dock="side"]) #tuner.pinned {
   & .tuner-choices { grid-area: choices; margin: 0 0 4px; }
   & #tuner-note { grid-area: note; font-size: 48px; }
   & #tuner-other { grid-area: other; font-size: 11px; }
@@ -1406,8 +1461,27 @@ segno-select[hidden] {
   font-variant-numeric: tabular-nums;
 }
 
+/* short of height: the tempo, the beat and Start first */
+#dock.tight #metronome.pinned {
+  & .dialog-body { display: flex; flex-direction: column; }
+  & .dialog-body > * { flex-shrink: 0; }
+  & .metronome-tempo { margin: 0 0 2px; }
+  & #metronome-lights { order: 1; margin: 6px 0; }
+  & .metronome-actions { order: 2; }
+  & #metronome-where { order: 3; margin-top: 8px; }
+  & #metronome-slider { order: 4; }
+  & #metronome-marked { order: 5; }
+  & .metronome-choices { order: 6; }
+}
+
+/* the Practice panel's list gives way first */
+#dock[data-dock="side"] #practice.pinned {
+  flex-shrink: 100;
+  min-height: min(280px, 100%);
+}
+
 /* above or below the music: shallow, the buttons beside the tempo and the choices in a row */
-#dock:not([data-dock="side"]) > #metronome.pinned {
+#dock:not([data-dock="side"]) #metronome.pinned {
   width: 460px;
 
   & .dialog-body {
@@ -1431,32 +1505,34 @@ segno-select[hidden] {
 }
 
 @media (max-width: 699px) {
-  #dock:not([data-dock="side"]) > .dialog.pinned {
+  #dock:not([data-dock="side"]) .dialog.pinned {
     width: 100%;
   }
 }
 
-/* a phone, either way up, has little room for two: the coach card keeps its title and buttons, the panel scrolls */
+/* a phone, either way up, has little room for two: the coach card keeps its title and buttons, and the dock scrolls */
 @media (max-width: 699px), (max-height: 500px) {
-  #dock:has(> .dialog.pinned:not(#coach, [hidden])) > #coach.pinned :is(.text, .detail) {
+  #dock:has(.dialog.pinned:not(#coach, [hidden])) #coach.pinned :is(.text, .detail) {
     display: none;
   }
 
-  #dock:has(> #coach.pinned:not([hidden])) > .dialog.pinned:not(#coach) {
-    max-height: 30vh;
+  #dock:not([data-dock="side"]) {
+    max-height: 55vh;
+    overflow-y: auto;
   }
 
-  #dock[data-dock="side"]:has(> #coach.pinned:not([hidden])) > .dialog.pinned:not(#coach) {
-    max-height: none;
-  }
-
-  #dock[data-dock="side"] > #coach.pinned {
-    max-height: 55%;
-  }
-
-  #dock[data-dock="side"]:has(> .dialog.pinned:not(#coach, [hidden])) {
+  #dock[data-dock="side"]:has(.dialog.pinned:not(#coach, [hidden])) {
     top: 46px;
     bottom: 8px;
+  }
+
+  #dock[data-dock="side"]:not(.wide),
+  #dock.wide .dock-column {
+    overflow-y: auto;
+  }
+
+  #dock[data-dock="side"] .dialog.pinned.pinned {
+    flex-shrink: 0;
   }
 }
 
@@ -1629,7 +1705,7 @@ segno-select[hidden] {
 
 /* above or below the music, a wide screen has the buttons beside the words: a shallower card */
 @media (min-width: 700px) {
-  #dock:not([data-dock="side"]) > #coach.pinned {
+  #dock:not([data-dock="side"]) #coach.pinned {
     width: 740px;
 
     & .dialog-body { display: flex; align-items: center; gap: 20px; }

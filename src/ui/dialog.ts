@@ -2,14 +2,14 @@
  * The dialog Practice, the coach card, the metronome and the tuner share: a bar with its name, a pin and an ×, over
  * a body that scrolls when it has to.
  *
- * It opens pinned: it stands in the dock, which takes room of its own (`view/dock-place.ts` finds where, and the music
- * is fitted in the rest). Dragged by its bar, or unpinned, it floats over the music and takes no room; the pin puts it
- * back. Pinned ones share the dock, and a panel opening there takes the place of the one before; the coach card
- * (`keep`) stays, and so does anything floating.
+ * Pinned, it stands in the dock, which takes room of its own (`view/dock-place.ts` finds where, and the music is fitted
+ * in the rest); any number can be there at once. Dragged by its bar, or unpinned, it floats over the music and takes no
+ * room; the pin puts it back. It opens where it was left the last time, in this browser: pinned the first time.
  */
 
 const DRAG = 6 // px a press on the bar moves before the dialog comes off the dock with it
 const EDGE = 4 // px kept between a floating dialog and the edge of the window
+const KEY = 'segno.dialogs'
 const PIN =
   '<svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="M5.5 1.5h5l-.8 1.2v3.6l2.3 2.2v1.2H4V8.5l2.3-2.2V2.7z" fill="var(--pin-fill, none)" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/><path d="M8 9.7v4.8" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>'
 
@@ -19,16 +19,18 @@ export interface Dialog {
   body: HTMLElement
   title: string
   readonly isOpen: boolean
-  /** Shows it, pinned (or where it was, if `again`); one already open stays as it is. */
-  open(again?: boolean): void
+  /** Shows it where it was left; one already open stays as it is. */
+  open(): void
   hide(): void
 }
 
 interface Options {
   title: string
-  /** The × was pressed (or Escape, unless `keep`), or another panel took its place in the dock: it should hide. */
+  /** The × was pressed (or Escape, unless `keep`): it should hide. */
   onClose: () => void
-  /** Stays when another opens, and on Escape. */
+  /** Which of the dock's columns it stands in, when there are two. */
+  column: 0 | 1
+  /** Stays on Escape. */
   keep?: boolean
 }
 
@@ -41,18 +43,43 @@ interface Open {
 export const dock = document.createElement('div')
 dock.id = 'dock'
 document.getElementById('stage')!.after(dock)
+const columns = [0, 1].map(() => {
+  const column = document.createElement('div')
+  column.className = 'dock-column'
+  dock.append(column)
+  return column
+})
+
+/** Where a dialog was left: in the dock, or floating with its top left at x, y. */
+interface Place {
+  pinned: boolean
+  x: number
+  y: number
+}
+
+function savedPlaces(): Record<string, Place> {
+  try {
+    return JSON.parse(localStorage.getItem(KEY) ?? '{}') ?? {}
+  } catch {
+    return {}
+  }
+}
 
 /** Those open, the last one opened or touched at the end. */
 let opened: Open[] = []
 let dockChanged = () => {}
 let opening: (element: HTMLElement) => void = () => {}
 
+/** Floating ones over pinned ones, and the last touched over the rest. */
+const stack = () =>
+  opened.forEach((o, i) => (o.element.style.zIndex = String(i + (o.element.classList.contains('pinned') ? 1 : 100))))
+
 /** Told when a dialog joins or leaves the dock. */
 export const onDockChange = (fn: () => void) => (dockChanged = fn)
 /** Told once a dialog has opened, and each time an open one is asked to show itself again. */
 export const onDialogOpen = (fn: (element: HTMLElement) => void) => (opening = fn)
 /** The dialogs in the dock now. */
-export const pinnedDialogs = () => [...dock.children].filter((d): d is HTMLElement => d.classList.contains('pinned') && !(d as HTMLElement).hidden)
+export const pinnedDialogs = () => [...dock.querySelectorAll<HTMLElement>('.dialog.pinned:not([hidden])')]
 
 /** Makes `element` a dialog; what it holds becomes the body. */
 export function makeDialog(element: HTMLElement, options: Options): Dialog {
@@ -75,23 +102,17 @@ export function makeDialog(element: HTMLElement, options: Options): Dialog {
   element.classList.add('dialog', 'pinned')
   element.hidden = true
   element.replaceChildren(bar, body)
-  dock.append(element)
+  columns[options.column].append(element)
 
   const entry: Open = { options, element }
-  /** Where it floats, top left. */
+  /** Where it floats, top left: where it was put, which a smaller window may not have room for. */
   let at = { x: 0, y: 0 }
 
   const isPinned = () => element.classList.contains('pinned')
 
   function toFront() {
     opened = [...opened.filter((o) => o !== entry), entry]
-    opened.forEach((o, i) => (o.element.style.zIndex = String(i + 1)))
-  }
-
-  /** One panel in the dock at a time, beside the coach card: the one there gives way. */
-  function takeDock() {
-    if (options.keep) return
-    for (const o of opened) if (o !== entry && !o.options.keep && o.element.classList.contains('pinned')) o.options.onClose()
+    stack()
   }
 
   function showPin() {
@@ -104,27 +125,35 @@ export function makeDialog(element: HTMLElement, options: Options): Dialog {
     element.classList.toggle('pinned', on)
     if (on) element.style.left = element.style.top = ''
     showPin()
+    stack()
     dockChanged()
   }
 
   /** Floats with its top left as near `x`, `y` as the window allows. */
   function moveTo(x: number, y: number) {
     const keep = (v: number, size: number, room: number) => Math.max(EDGE, Math.min(v, room - size - EDGE))
-    at = { x: keep(x, element.offsetWidth, window.innerWidth), y: keep(y, element.offsetHeight, window.innerHeight) }
-    element.style.left = `${at.x}px`
-    element.style.top = `${at.y}px`
+    const shown = { x: keep(x, element.offsetWidth, window.innerWidth), y: keep(y, element.offsetHeight, window.innerHeight) }
+    element.style.left = `${shown.x}px`
+    element.style.top = `${shown.y}px`
+    return shown
   }
 
-  const keepInside = () => !element.hidden && !isPinned() && moveTo(at.x, at.y)
+  /** The player put it here: it opens here the next time. */
+  const remember = () =>
+    localStorage.setItem(KEY, JSON.stringify({ ...savedPlaces(), [element.id]: { pinned: isPinned(), ...at } satisfies Place }))
+
+  const keepInside = () => {
+    if (!element.hidden && !isPinned()) moveTo(at.x, at.y)
+  }
   new ResizeObserver(keepInside).observe(element) // it says something longer now
   window.addEventListener('resize', keepInside)
 
   pin.addEventListener('click', () => {
     pin.blur() // so page-turn pedals reach the music
     const { left, top } = element.getBoundingClientRect()
-    if (!isPinned()) takeDock()
     setPinned(!isPinned())
-    if (!isPinned()) moveTo(left, top)
+    if (!isPinned()) at = moveTo(left, top)
+    remember()
   })
   close.addEventListener('click', () => {
     close.blur()
@@ -153,10 +182,11 @@ export function makeDialog(element: HTMLElement, options: Options): Dialog {
           grab.x = across * element.offsetWidth // it may be wider off the dock: keep the bar under the finger
         }
       }
-      moveTo(m.clientX - grab.x, m.clientY - grab.y)
+      at = moveTo(m.clientX - grab.x, m.clientY - grab.y)
     }
     const up = (u: PointerEvent) => u.pointerId === e.pointerId && end()
     const end = () => {
+      if (dragging) remember()
       element.classList.remove('dragging')
       bar.removeEventListener('pointermove', move)
       bar.removeEventListener('pointerup', up)
@@ -180,14 +210,17 @@ export function makeDialog(element: HTMLElement, options: Options): Dialog {
     get isOpen() {
       return !element.hidden
     },
-    open(again = false) {
+    open() {
       if (!element.hidden) return opening(element)
-      const floats = again && !isPinned()
-      if (!floats) takeDock()
+      const left = savedPlaces()[element.id]
+      const floats = left?.pinned === false && Number.isFinite(left.x) && Number.isFinite(left.y)
       element.hidden = false
       toFront()
       setPinned(!floats)
-      if (floats) moveTo(at.x, at.y)
+      if (floats) {
+        at = { x: left.x, y: left.y }
+        moveTo(at.x, at.y)
+      }
       opening(element)
     },
     hide() {

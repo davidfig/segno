@@ -43,12 +43,10 @@ export function coachCard() {
   const card = document.createElement('aside')
   card.id = 'coach'
   card.setAttribute('aria-label', 'Coach')
-  const dialog = makeDialog(card, { title: 'Practice', onClose: dismiss, keep: true })
+  const dialog = makeDialog(card, { title: 'Practice', onClose: dismiss, column: 0, keep: true })
   dialog.body.setAttribute('aria-live', 'polite')
 
   let showing: Showing | null = null
-  /** Hidden only between two cards: the next one shows where this one was, pinned or floating. */
-  let between = false
   /** Draws the card's switch as it is now. */
   let redraw = () => {}
   /** Told when the player closes the card. */
@@ -127,8 +125,7 @@ export function coachCard() {
       all.push(row)
     }
     dialog.body.replaceChildren(...all)
-    dialog.open(between)
-    between = false
+    dialog.open()
     return new Promise((resolve) => {
       const s: Showing = { resolve, timer: null, onClose: c.onClose }
       showing = s
@@ -145,9 +142,8 @@ export function coachCard() {
     })
   }
 
-  function hide(forNow = false) {
+  function hide() {
     settle(null)
-    between = forNow
     dialog.hide()
   }
 

@@ -30,7 +30,7 @@ const byId = <T extends HTMLElement>(id: string) => document.getElementById(id) 
  */
 export function metronomeView(startBar: () => number) {
   const metronome = new Metronome()
-  const dialog = makeDialog(byId('metronome'), { title: 'Metronome', onClose: close })
+  const dialog = makeDialog(byId('metronome'), { title: 'Metronome', onClose: close, column: 1 })
   const button = byId<HTMLButtonElement>('metronome-button')
   const buttonLabel = byId('metronome-button-label')
   const bpmOutput = byId<HTMLOutputElement>('metronome-bpm')

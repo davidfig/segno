@@ -5,6 +5,7 @@
  *
  * Exits non-zero when a note is named wrong or its cents are off by more than 2.
  */
+import { clickSamples } from '../src/metronome/metronome'
 import { instrumentById, noteName } from '../src/tuner/instruments'
 import { Tuner, type Reading } from '../src/tuner/tuner'
 
@@ -112,6 +113,20 @@ follows('a string tuned up from 90 cents flat', voice(4, tuneUp, bowed, () => 1)
 const peg = (t: number) => 50 + 4 * t
 follows('a fast turn of a peg', voice(2, peg, bowed, () => 1), peg, true)
 follows('vibrato', voice(3, (t) => 64 + 0.3 * Math.sin(2 * Math.PI * 6 * t), bowed, () => 1), () => 64)
+
+// the metronome clicking in the same room, as loud as the playing
+function clicking(samples: Float32Array, every = 0.5) {
+  const out = Float32Array.from(samples)
+  for (let beat = 0; beat * every * RATE < out.length; beat++) {
+    const at = Math.round(beat * every * RATE)
+    const click = clickSamples(RATE, beat % 4 === 0)
+    for (let i = 0; i < click.length && at + i < out.length; i++) out[at + i] += 0.2 * click[i]
+  }
+  return out
+}
+check(hear([clicking(new Float32Array(RATE * 4))]).length === 0, 'clicks alone')
+follows('a note through the clicks', clicking(voice(4, () => 58.1, TIMBRES.brass, () => 1)), () => 58)
+follows('a soft note through the clicks', clicking(voice(4, () => 58.1, TIMBRES.brass, () => 0.3)), () => 58)
 
 // as the player reads it: a concert B♭3 is a B♭ trumpet's written C4
 const reads = (id: string, midi: number) => {

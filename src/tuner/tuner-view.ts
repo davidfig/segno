@@ -8,6 +8,7 @@
 import { Capture, captureProblem, type Source } from '../practice/capture'
 import { makeDialog, repeatOnHold } from '../ui/dialog'
 import type { SegnoSelect } from '../ui/select'
+import { sharedAudio } from '../metronome/metronome'
 import { INSTRUMENTS, instrumentById, instrumentFor, noteName } from './instruments'
 import { ReferenceTone } from './tone'
 import { Tuner, type Reading } from './tuner'
@@ -36,12 +37,12 @@ interface Point {
 }
 
 /**
- * `onOpen` runs before the tuner takes the microphone. `part` is the part on the stand: until the player chooses an
- * instrument, the tuner names notes as that part does (a B♭ trumpet part's C, not the B♭ it sounds).
+ * `part` is the part on the stand: until the player chooses an instrument, the tuner names notes as that part does (a
+ * B♭ trumpet part's C, not the B♭ it sounds). It listens beside the practice partner, through the same microphone.
  */
-export function tunerView(onOpen: () => void, part: () => { semitones: number; name: string } | null) {
+export function tunerView(part: () => { semitones: number; name: string } | null) {
   const panel = byId('tuner')
-  const dialog = makeDialog(panel, { title: 'Tuner', onClose: close })
+  const dialog = makeDialog(panel, { title: 'Tuner', onClose: close, column: 1 })
   const button = byId<HTMLButtonElement>('tuner-button')
   const instrumentSelect = byId<SegnoSelect>('tuner-instrument')
   const a4Output = byId<HTMLOutputElement>('tuner-a4')
@@ -106,12 +107,15 @@ export function tunerView(onOpen: () => void, part: () => { semitones: number; n
     toneNote.textContent = `${n.name}${n.octave}`
     tonePlay.textContent = tone.playing ? 'Stop' : 'Play'
     tonePlay.setAttribute('aria-pressed', String(tone.playing))
-    tonePlay.title = `${tone.playing ? 'Stop' : 'Play'} a steady ${n.name}${n.octave} (${hzOf(toneMidi).toFixed(1)} Hz) to tune to`
+    tonePlay.title = taking ? 'Not while Segno listens to you play: it would hear the tone too' : `${tone.playing ? 'Stop' : 'Play'} a steady ${n.name}${n.octave} (${hzOf(toneMidi).toFixed(1)} Hz) to tune to`
     for (const chip of strings.children as HTMLCollectionOf<HTMLElement>) {
       chip.classList.toggle('playing', tone.playing && Number(chip.dataset.midi) === toneMidi)
     }
   }
+  /** A take is being listened to: the tone would be heard as playing, so it stays silent. */
+  let taking = false
   function setTone(midi: number, play = tone.playing) {
+    play &&= !taking
     toneMidi = Math.max(24, Math.min(108, midi))
     localStorage.setItem(TONE_KEY, String(toneMidi))
     if (play) tone.play(hzOf(toneMidi))
@@ -291,12 +295,12 @@ export function tunerView(onOpen: () => void, part: () => { semitones: number; n
     if (id === instrumentSelect.value) return
     instrumentSelect.value = id
     buildStrings()
+    if (last) show(last)
   }
 
   // --- opening and closing
 
   async function open(source: Source = 'microphone') {
-    onOpen()
     matchPart()
     dialog.open()
     button.setAttribute('aria-expanded', 'true')
@@ -310,7 +314,7 @@ export function tunerView(onOpen: () => void, part: () => { semitones: number; n
         const t = (tuner = new Tuner(sampleRate, a4))
         t.onReading = heard
         return (samples) => t.push(samples)
-      })
+      }, Infinity, sharedAudio())
       if (!last) clear('Play a note')
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') return
@@ -328,11 +332,23 @@ export function tunerView(onOpen: () => void, part: () => { semitones: number; n
     button.setAttribute('aria-expanded', 'false')
   }
 
+  capture.onLost = () => {
+    capture.stop()
+    tuner = null
+    clear('The microphone went away: open the tuner again')
+  }
+
   buildStrings()
   button.addEventListener('click', () => {
     button.blur() // so page-turn pedals reach the music
     if (dialog.isOpen) close()
     else open()
   })
-  return { open, close }
+  /** A take starts or ends: no reference tone during one. */
+  function duringTake(on: boolean) {
+    taking = tonePlay.disabled = on
+    if (on) tone.stop()
+    showTone()
+  }
+  return { open, close, duringTake, matchPart }
 }

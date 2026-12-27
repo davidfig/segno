@@ -9,11 +9,51 @@ import workletUrl from './capture-worklet.ts?worker&url'
 
 export type Source = 'microphone' | ((context: AudioContext) => AudioNode)
 
+/** The microphone, open once however many captures listen to it: a second request can silence the first (Safari). */
+let microphone: { stream: Promise<MediaStream>; users: number } | null = null
+
+/** Opens the microphone, or joins those using it; returns the stream and what to call when done with it. */
+async function useMicrophone(): Promise<{ stream: MediaStream; release: () => void }> {
+  let open = microphone
+  if (!open) {
+    const stream = navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 },
+    })
+    open = microphone = { stream, users: 0 }
+  }
+  const mic = open
+  mic.users++
+  const forget = () => {
+    if (microphone === mic) microphone = null
+  }
+  let released = false
+  const release = () => {
+    if (released) return
+    released = true
+    if (--mic.users) return
+    forget()
+    mic.stream.then((s) => s.getTracks().forEach((t) => t.stop())).catch(() => {})
+  }
+  try {
+    const stream = await mic.stream
+    // unplugged, or taken away: the next start asks for it afresh
+    for (const track of stream.getTracks()) track.addEventListener('ended', forget)
+    if (stream.getTracks().some((t) => t.readyState === 'ended')) forget()
+    return { stream, release }
+  } catch (err) {
+    forget()
+    release()
+    throw err
+  }
+}
+
 export class Capture {
   private context: AudioContext | null = null
   /** Counts starts and stops, so a start can tell it was overtaken (a shared context is the same one each time). */
   private turn = 0
-  private stream: MediaStream | null = null
+  private release: (() => void) | null = null
+  /** The microphone went away while capturing (unplugged, or the browser took it back). */
+  onLost: () => void = () => {}
   private node: AudioWorkletNode | null = null
   private input: AudioNode | null = null
   /** Whether the context is this capture's own, to close when it stops (not one shared with the metronome). */
@@ -53,13 +93,14 @@ export class Capture {
       checkCurrent()
       let input: AudioNode
       if (source === 'microphone') {
-        const stream = await navigator.mediaDevices.getUserMedia({
-          audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 },
-        })
-        if (this.turn !== turn) for (const track of stream.getTracks()) track.stop()
+        const mic = await useMicrophone()
+        if (this.turn !== turn) mic.release()
         checkCurrent()
-        this.stream = stream
-        input = context.createMediaStreamSource(stream)
+        this.release = mic.release
+        for (const track of mic.stream.getTracks()) {
+          track.addEventListener('ended', () => this.turn === turn && this.onLost())
+        }
+        input = context.createMediaStreamSource(mic.stream)
       } else {
         input = source(context)
       }
@@ -103,8 +144,8 @@ export class Capture {
     if (this.input instanceof AudioScheduledSourceNode) this.input.stop()
     this.input?.disconnect()
     this.input = null
-    for (const track of this.stream?.getTracks() ?? []) track.stop()
-    this.stream = null
+    this.release?.()
+    this.release = null
     if (this.ownContext) this.context?.close().catch(() => {})
     this.context = null
     this.startTime = null
