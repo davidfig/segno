@@ -111,6 +111,15 @@ export class CountFollower {
     return (this.due[index] - this.due[this.position]) * this.secondsPerQuarter - (now - this.matchedAt)
   }
 
+  /** Seconds event `index` is written to last, at the tempo kept and with the score's tempo marks. */
+  lengthOf(index: number): number {
+    const { dur, q } = this.timeline[index]
+    let before = index - 1
+    while (before >= 0 && this.timeline[before].q >= q) before--
+    const pace = before >= 0 && this.due.length ? (this.due[index] - this.due[before]) / (q - this.timeline[before].q) : 1
+    return dur * pace * this.secondsPerQuarter
+  }
+
   /** A note has just started. Returns where that puts the player, if it moved. */
   noteStart(note: PlayedNote): FollowUpdate | null {
     if (!this.ways.size) {

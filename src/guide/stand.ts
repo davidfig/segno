@@ -41,6 +41,8 @@ export interface Stand {
   addScore(fileName: string, musicxml: string, open: boolean): Promise<{ id: string; title: string; parts: number; sections: number }>
   setTempo(bpm: number): void
   tempo(): number
+  /** The tempo printed on the music where the metronome starts, in the same beat, or null if none is. */
+  markedTempo(): number | null
   /** Start listening through the microphone. Call from a tap: browsers want one before the microphone and sound. */
   /** `clicks`: whether the metronome clicks on after the count-in; left out, as Listen is set to. */
   listen(options: { countIn: boolean; clicks?: boolean }): Promise<void>

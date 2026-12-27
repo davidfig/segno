@@ -65,15 +65,15 @@ const V = {
   tonguing: 'v-gtmrkd',
   arban: 'v-5qfpwc',
   rhythm: ['v-yvyhd1', 'v-drmcta', 'v-59gr57', 'v-m8yfs4', 'v-0df3yt'],
+  odeToJoy: 'v-g9razc',
   bist: 'v-p99qwf',
   aveMaria: 'v-ddkvjk',
 }
-/** Sight-reading tunes, easiest first. */
+/** Sight-reading tunes, easiest first. (Ode to Joy is Block C's piece, so it isn't new.) */
 const TUNES: [string, string][] = [
   ['v-0n7mpw', 'Twinkle, Twinkle, Little Star'],
   ['v-gdqa9y', 'Yankee Doodle'],
   ['v-f7spzw', 'Frère Jacques'],
-  ['v-g9razc', 'Ode to Joy'],
   ['v-51dpyt', 'Jingle Bells'],
   ['v-rdfnwq', 'Minuet in G'],
 ]
@@ -125,20 +125,24 @@ export const TRUMPET_COMEBACK: Programme = {
       {
         id: 'off-horn',
         title: 'Off the horn',
-        how: 'Massage the face, then horse-lip flutters. Four slow breaths: in for 4, out on a hiss for 8. Blow through a loose fist with the throat open.',
+        how: 'Massage the face, then horse-lip flutters. Four slow breaths: in for 4, out on a hiss for 8.',
         mode: 'timer',
-        minutes: 3,
+        minutes: 1,
       },
-      warm(1, 'Rest drill', 'Tongue once, slur the rest. Every rest bar: horn off the lips.', 60),
-      warm(2, 'Re-centering', "Don't watch the music. Let 1% of one tension go on each note.", 60),
+      // one or the other, so the warm-up stays short: the longer one on the days without the Flex
+      flex
+        ? warm(2, 'Re-centering', "Don't watch the music. Let 1% of one tension go on each note.", 60)
+        : warm(1, 'Rest drill', 'Tongue once, slur the rest. Every rest bar: horn off the lips.', 60),
       warm(3, 'Togetherness', 'Lips together, air one way. Soft and smooth.', 60),
     ]
     if (flex) {
       a.push(warm(5, 'Flex', 'Play the note, blow the line on air alone, then with valves, then play it.', 60))
     } else {
+      // these two take turns as well (the slurs down to low G: the last line goes under it)
       a.push(
-        warm(4, 'Expanding intervals', 'Aim for the middle of each note, a touch low rather than high.', 66),
-        { id: 'lip-slurs', title: 'Lip Slurs', how: 'Two notes at a time, soft, no pushing.', mode: 'play', target: { score: V.lipSlurs, bars: [1, 14] }, tempo: 60 },
+        day % 4 === 3
+          ? warm(4, 'Expanding intervals', 'Aim for the middle of each note, a touch low rather than high.', 66)
+          : { id: 'lip-slurs', title: 'Lip Slurs', how: 'Two notes at a time, soft, no pushing.', mode: 'play', target: { score: V.lipSlurs, bars: [1, 12] }, tempo: 60 },
       )
     }
 
@@ -184,14 +188,13 @@ export const TRUMPET_COMEBACK: Programme = {
         ? { id: 'piece', title: 'Ave Maria', how: 'Play it musically: long lines, full breaths.', mode: 'play', target: { score: V.aveMaria }, tempo: 60 }
         : week >= 5
           ? { id: 'piece', title: 'Bist du bei mir', how: 'Play it musically: long lines, full breaths.', mode: 'play', target: { score: V.bist }, tempo: 60 }
-          : { id: 'piece', title: 'A piece of your own', how: 'Something you like at your level, played musically. No listening, no review.', mode: 'free', minutes: 3 },
+          : { id: 'piece', title: 'Ode to Joy', how: 'Play it musically: four-bar phrases, a full breath before each.', mode: 'play', target: { score: V.odeToJoy }, tempo: 72 },
       warm(7, 'Soft attacks', 'Start each note with air and the lightest “too”.', 60),
-      warm(8, 'Cool-down', 'Very soft and slow, down and back.', 60),
-      warm(9, 'Pedals', 'Mouthpiece stays put. If you have to shift it, stop at pedal C.', 60),
+      warm(8, 'Cool-down', 'Very soft and slow, down to low G and back.', 60),
     ]
 
     return [
-      { id: 'A', title: 'Warm-up', minutes: 10, steps: a },
+      { id: 'A', title: 'Warm-up', minutes: 8, steps: a },
       { id: 'B', title: 'Rhythm and reading', minutes: 12, steps: b },
       { id: 'C', title: 'Technique, then music', minutes: 10, steps: c },
     ]

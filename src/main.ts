@@ -16,6 +16,7 @@ import { metronomeView } from './metronome/metronome-view'
 import type { FindingKind, Review } from './practice/review'
 import type { ScoreEvent } from './practice/score'
 import type { PracticeSession } from './practice/session'
+import { takeOver } from './practice/take-end'
 import { addPiece, lastPiece, listPieces, pieceSource, removePiece, touchPiece, type Piece } from './library/library'
 import { onePart, readScore, scoreInfo } from './library/score-file'
 import { doubtfulBars, getOriginal, removeOriginal, saveOriginal, type BarSource, type Original } from './library/originals'
@@ -97,7 +98,7 @@ function frame(now: number) {
   if (practice) {
     turnAhead()
     showFollowStatus()
-    if (autoStop) endAfterLastNote()
+    if (autoStop && takeOver(practice)) stopListening(true, 'end')
   }
   if (dirty) {
     dirty = false
@@ -349,8 +350,6 @@ let countingIn = false
 /** When this take started listening (performance.now), and whether it ends by itself after the last note. */
 let takeStarted = 0
 let autoStop = false
-/** Seconds on the session's clock when the player reached the last note, while it ends by itself. */
-let reachedEnd: number | null = null
 let lastTake: TakeResult | null = null
 let takeWaiters: ((t: TakeResult) => void)[] = []
 
@@ -360,7 +359,6 @@ const TURN_AHEAD_SECONDS = 2.5
 async function startListening(source: Source, countIn?: boolean, clicks?: boolean): Promise<boolean> {
   if (!timeline.length) return false
   takeStarted = performance.now()
-  reachedEnd = null
   tuner.duringTake(true)
   clearReview()
   followIndex = null
@@ -461,29 +459,6 @@ function turnAhead() {
     turnedAheadFrom = lastShown
     camera.showPage(next)
   }
-}
-
-/** For a take that ends by itself: once the last note has been heard and has stopped sounding for a moment. */
-function endAfterLastNote() {
-  const session = practice
-  if (!session || !timeline.length) return
-  const f = session.follower
-  if (f instanceof CountFollower) {
-    const end = timeline.length - 1
-    if (f.position < end) reachedEnd = null // it had looked like the last note, and wasn't
-    // the last note or two not heard: over once they are well past due and nothing sounds
-    const quiet = session.now - (session.notes[session.notes.length - 1]?.end ?? session.now)
-    const past = -f.timeUntil(end, session.now) - timeline[end].dur * f.secondsPerQuarter
-    // (one note alone may be a stray sound before the entrance)
-    const under = (f.passes[0]?.first ?? 0) < f.position
-    if (under && f.position >= end - 2 && !session.segmenter.sounding && quiet > 4 && past > 4) return stopListening(true, 'end')
-  }
-  if (reachedEnd === null && f.locked && f.position === timeline.length - 1) reachedEnd = session.now
-  if (reachedEnd === null) return
-  const last = session.notes[session.notes.length - 1]
-  const ended = last && last.end >= reachedEnd ? last.end : null
-  if (ended !== null && session.now - ended > 1.2) stopListening(true, 'end')
-  else if (session.now - reachedEnd > 20) stopListening(true, 'end') // a note held and held
 }
 
 function showFollowStatus() {
@@ -1162,6 +1137,11 @@ const stand: Stand = {
   tempo() {
     const m = metronomeUi.metronome
     return Math.round(m.bpmAt(m.bar))
+  },
+  markedTempo() {
+    const m = metronomeUi.metronome
+    const marked = m.markedBpmAt(m.bar)
+    return marked === null ? null : Math.round(marked)
   },
   async listen({ countIn, clicks }) {
     if (practice || listener.listening) stopListening(false)

@@ -21,6 +21,9 @@ Commands: `pnpm dev` (port 5240) · `pnpm typecheck` · `pnpm build` · `pnpm pr
   (off pitch, cracked, airy, slower, beats lost), and how many land in the right place live and in the review; `--old`
   follows by pitch, `SEEDS=11,12` picks others, `KIND=late` runs only some kinds. Run it after any change to
   `count-follower.ts`, with `practice:entry`: how a take begins (in late, a stray sound first, an airy first note), note by note.
+- `practice:end <folder of .musicxml>  [--each]` — when a take that ends by itself ends: the last bars of each section,
+  played slower than the count, muted, airy, the last note breaking. No take may end before its last note has. Run it after
+  any change to `take-end.ts`, `count-follower.ts` or `segmenter.ts`.
 - `practice:check [fromBar toBar jumpAfter jumpTo [seed [secondsPerQuarter]]]` — a synthetic take with planted
   mistakes, held against what was put in. `ROUGH=all` (or `ROUGH=echo,detune,…`) makes it sound more like real playing
   (see `Roughness` in `synth.ts`); `LEAVE=567,601` also leaves out those events, `WRONG=571,590` plays them wrong;
@@ -131,6 +134,8 @@ Scan → user's own ai → MusicXML ──────────────�
     set to count in): it goes by the beat and the rhythm, not pitch, and takes the player at their word about the notes, so cracks, air and poor intonation don't lose
     them; it never jumps back. The review then uses its places, and says "played X" only when a note is clearly another,
     the take's own tuning allowed for. Listen without a count-in follows by pitch (`follower.ts`), from anywhere.
+  - `take-end.ts` — when a take that ends by itself (the guide's, a coach's) is over: the last note reached, its written
+    length gone by at the player's tempo, and quiet.
   - `chroma.ts` — each frame's energy per note name. Where YIN isn't sure (two notes a little out of tune with each
     other), the segmenter names the frame from its two strongest note names; the follower and the review compare a
     note's chromagram with what each event should sound like, which tells double stops over a pedal apart. It also

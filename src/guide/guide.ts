@@ -362,13 +362,19 @@ export function guideView(stand: Stand, coach: Coach, openSettings: () => void) 
     }
     if (stopped()) return 'closed'
     stand.setTempo(tempo)
+    /** The step's tempo, and the one printed on the music when that is another: the metronome goes by the step's. */
+    const tempoLine = () => {
+      const printed = stand.markedTempo()
+      if (printed === null || printed === tempo) return `♩ = ${tempo}`
+      return `♩ = ${tempo}, ${printed > tempo ? 'slower' : 'faster'} than the ${printed} on the music`
+    }
 
     for (;;) {
       const v = await ask({
         kicker,
         title: step.title,
         text: step.how,
-        detail: `♩ = ${tempo} · a bar counted in`,
+        detail: `${tempoLine()} · a bar counted in`,
         buttons: [{ label: 'Start', value: 'start', primary: true }, SKIP, TIRED],
         toggle: metronomeSwitch,
       })
@@ -406,7 +412,7 @@ export function guideView(stand: Stand, coach: Coach, openSettings: () => void) 
         kicker,
         title: step.title,
         text: 'Listening. Play when the count-in ends; it stops by itself after the last note.',
-        detail: `♩ = ${tempo}`,
+        detail: tempoLine(),
         buttons: [{ label: 'Stop', value: 'stop', primary: true }, TIRED],
         toggle: metronomeSwitch,
       })

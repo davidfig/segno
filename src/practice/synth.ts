@@ -69,6 +69,8 @@ export interface Unsteady {
   airy: number
   /** The tempo kept, as a share of the one counted in: 0.87 for ♩ = 52 after a count-in at 60. */
   tempo: number
+  /** Notes are held for their length at the tempo kept, not the one counted in. */
+  holds: boolean
   /** Share of notes with a stumble before them: a beat or so lost. */
   stumble: number
   /** Quarters after the beat counted in that the first note comes. */
@@ -183,7 +185,7 @@ export function synthTake(timeline: ScoreEvent[], options: SynthOptions): SynthT
       const sixteenth = Math.round((e.q % 1) * 4) % 4
       if (sixteenth === 1 || sixteenth === 3) start += 0.012
     }
-    const end = t + e.dur * spq * 0.92
+    const end = t + e.dur * (spq / (unsteady?.holds ? (unsteady.tempo ?? 1) : 1)) * 0.92
     let midi = e.midi.map((m) => m + transpose)
     if (rough.detune && midi.length > 1) midi = midi.map((m) => m + (roughRandom() - 0.5) * 0.2)
     if (kind === 'skip' || options.leaveOut?.includes(e.index)) {
