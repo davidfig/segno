@@ -20,7 +20,7 @@ const DOCKS: Dock[] = ['side', 'wide', 'paper', 'top', 'tight']
 const NONE: Insets = { top: 0, left: 0 }
 const SAME = 0.99 // pages this near their size without the card count as kept
 const GROWS = 32 // CSS px a later card may be taller by: blank paper is chosen only with that to spare
-const LIST_LEAST = 240 // CSS px of the Practice panel's list that will do: it scrolls anyway
+const LIST_LEAST = 240 // CSS px of a list (Practice's, the review's) that will do: it scrolls anyway
 const GAP = 12 // CSS px between the card and the music, at least
 const TEXT_BELOW = 1200 // world units under the lowest line in which text (a fingering, a direction) is still the music's
 
@@ -60,7 +60,7 @@ export function dockPlacer(element: HTMLElement, camera: Camera) {
   const crowded = () =>
     holding.some((d) => {
       const body = d.querySelector('.dialog-body')!
-      return body.scrollHeight > body.clientHeight + 1 && !(d.id === 'practice' && body.clientHeight >= LIST_LEAST)
+      return body.scrollHeight > body.clientHeight + 1 && !((d.id === 'practice' || d.id === 'review') && body.clientHeight >= LIST_LEAST)
     })
 
   /** style.css lays it out: `wide` and `tight` are kinds of `side`. */

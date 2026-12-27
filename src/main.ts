@@ -26,7 +26,7 @@ import { catalogue, fold, search } from './library/public-library'
 import { describeExcerpt, excerpt, sectionsOf, type Excerpt } from './library/excerpt'
 import { coachCard } from './guide/coach'
 import { dockPlacer } from './view/dock-place'
-import { dock, onDialogOpen } from './ui/dialog'
+import { dock, makeDialog, onDialogOpen } from './ui/dialog'
 import { guideView, logTake, takeContext } from './guide/guide'
 import type { Target } from './guide/programme'
 import type { Stand, TakeResult } from './guide/stand'
@@ -38,7 +38,8 @@ const resetButton = document.getElementById('reset')!
 const listenButton = document.getElementById('listen') as HTMLButtonElement
 const demoButton = document.getElementById('demo') as HTMLButtonElement
 const paperSelect = document.getElementById('paper') as SegnoSelect
-const reviewPanel = document.getElementById('review')!
+// (kept on Escape, which also fits the page: after a take of the player's own nothing would bring it back)
+const reviewDialog = makeDialog(document.getElementById('review')!, { title: 'Review', onClose: closeReview, column: 0, keep: true })
 const reviewSummary = document.getElementById('review-summary')!
 const reviewPlaces = document.getElementById('review-places')!
 const camera = new Camera(stage)
@@ -615,24 +616,25 @@ function openReview(show = true) {
       return li
     }),
   )
-  reviewPanel.hidden = !show
+  if (show) reviewDialog.open()
+  else reviewDialog.hide()
+  reviewDialog.body.scrollTop = 0
   coach.redraw()
 }
 
 function clearReview() {
   review = null
+  closeReview()
+}
+
+/** Puts the panel away; the marks stay on the music. */
+function closeReview() {
+  reviewDialog.hide()
   focused = null
-  reviewPanel.hidden = true
   updateOverlay()
   coach.redraw()
 }
 
-document.getElementById('review-close')!.addEventListener('click', () => {
-  reviewPanel.hidden = true
-  focused = null
-  updateOverlay()
-  coach.redraw()
-})
 document.getElementById('review-clear')!.addEventListener('click', () => {
   clearReview()
   status.textContent = idleStatus()
@@ -1174,14 +1176,10 @@ const stand: Stand = {
     if (!(await startListening('microphone', countIn, clicks))) throw new Error(status.textContent || "Couldn't start the microphone.")
     autoStop = true
   },
-  reviewState: () => (!review ? 'none' : reviewPanel.hidden ? 'closed' : 'open'),
+  reviewState: () => (!review ? 'none' : reviewDialog.isOpen ? 'open' : 'closed'),
   showReview(on) {
     if (on) openReview()
-    else {
-      reviewPanel.hidden = true
-      focused = null
-      updateOverlay()
-    }
+    else closeReview()
   },
   async takeClicks(on) {
     if (!practice) return // still starting: `listen` was told
@@ -1224,13 +1222,14 @@ const stand: Stand = {
 
 const coach = coachCard()
 const dockPlace = dockPlacer(dock, camera)
-// the library and Settings open over the dock: they give way to a panel the player opens, and to a card they would hide
+// the library and Settings open over the dock: they give way to a panel the player opens, and to a card or
+// a review they would hide
 onDialogOpen((opened) => {
   const card = opened.getBoundingClientRect()
   for (const panel of [libraryPanel, settingsPanel]) {
     const p = panel.getBoundingClientRect()
     const hides = p.left < card.right && card.left < p.right && p.top < card.bottom && card.top < p.bottom
-    if (opened.id !== 'coach' || hides) panel.hidden = true
+    if ((opened.id !== 'coach' && opened.id !== 'review') || hides) panel.hidden = true
   }
 })
 const guide = guideView(stand, coach, () => {

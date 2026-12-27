@@ -106,8 +106,8 @@ Scan → user's own ai → MusicXML ──────────────�
 - `src/ui/select.ts` — `<segno-select>`, Segno's own drop-down (button + listbox popover, full keyboard and
   type-ahead), used instead of `<select>` everywhere so it looks and works the same in every browser and on phones.
   Use it for any new picker; options from code go through `setOptions`, and `change` fires only when the user picks.
-- `src/ui/dialog.ts` — the dialog Practice, the coach card, the metronome and the tuner share (`makeDialog`): a bar with
-  a pin and an ×, over a body that scrolls. Pinned, it stands in `#dock` and takes room: `src/view/dock-place.ts` puts
+- `src/ui/dialog.ts` — the dialog Practice, the coach card, the review, the metronome and the tuner share (`makeDialog`): a bar
+  with a pin and an ×, over a body that scrolls. Pinned, it stands in `#dock` and takes room: `src/view/dock-place.ts` puts
   the dock where the music keeps its size (one or two columns beside the pages, on blank paper under the last line, or
   above) and the camera fits the pages in the rest. Dragged by its bar or unpinned, it floats and takes none. It opens
   where it was left in this browser (`segno.dialogs`), pinned the first time, and all can be open at once. Use it for

@@ -1,5 +1,5 @@
 /**
- * The dialog Practice, the coach card, the metronome and the tuner share: a bar with its name, a pin and an ×, over
+ * The dialog Practice, the coach card, the review, the metronome and the tuner share: a bar with its name, a pin and an ×, over
  * a body that scrolls when it has to.
  *
  * Pinned, it stands in the dock, which takes room of its own (`view/dock-place.ts` finds where, and the music is fitted
