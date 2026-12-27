@@ -25,7 +25,7 @@ export interface Insets {
 
 const MARGIN = 24 // CSS px around the fitted pages
 const TURN_MS = 260
-const TAP_EDGE = 0.3 // fraction of the view width at each side that turns the page on a tap
+const TAP_EDGE = 0.3 // fraction of the pages' room at each side that turns the page on a tap
 const SWIPE_TURN = 40 // px a slow swipe must travel to turn
 const FLICK_SPEED = 0.25 // px/ms: a quicker flick turns however short it is (past the tap slop)
 const WHEEL_TURN = 30 // px of scroll that turns a page
@@ -37,7 +37,7 @@ export class Camera {
   y = 0
   width = 1
   height = 1
-  /** What something beside or above the pages takes of the view (the coach card): they are fitted in the rest. */
+  /** What something beside or above the pages takes of the view (the dock): they are fitted in the rest. */
   private insets: Insets = { top: 0, left: 0 }
   minScale = 0.004
   maxScale = 2
@@ -359,8 +359,9 @@ export class Camera {
     if (!press.moved) {
       if (performance.now() - press.time > 400) return
       const [px] = this.local(e)
-      if (px < this.width * TAP_EDGE) this.turn(-1)
-      else if (px > this.width * (1 - TAP_EDGE)) this.turn(1)
+      const across = (px - this.insets.left) / (this.width - this.insets.left) // of the room the pages have
+      if (across < TAP_EDGE) this.turn(-1)
+      else if (across > 1 - TAP_EDGE) this.turn(1)
       return
     }
     const dx = this.x - press.startX

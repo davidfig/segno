@@ -188,8 +188,7 @@ body {
 }
 
 #controls button[hidden],
-#review[hidden],
-#tuner[hidden] {
+#review[hidden] {
   display: none;
 }
 
@@ -299,48 +298,157 @@ body {
   cursor: pointer;
 }
 
-/* --- the tuner: a panel over the foot of the stand */
+/* --- dialogs (ui/dialog.ts): Practice, the coach card, the metronome and the tuner. Pinned ones stand in the dock,
+   which view/dock-place.ts puts where the music keeps its size (data-dock); the others float */
 
-#tuner {
+#dock {
   position: fixed;
-  left: 50%;
-  bottom: 56px;
-  transform: translateX(-50%);
-  box-sizing: border-box;
-  width: 380px;
-  max-width: calc(100vw - 24px);
-  max-height: calc(100vh - 116px);
-  overflow-y: auto;
-  padding: 10px 16px 16px;
-  border-radius: 10px;
-  background: rgba(250, 248, 244, 0.97);
-  box-shadow: 0 6px 24px rgba(40, 30, 15, 0.18);
-  color: #2a251f;
-  font-size: 13px;
-  text-align: center;
+  top: 52px;
+  left: 12px;
+  right: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 8px;
+  pointer-events: none;
   z-index: 2;
 }
 
-#tuner header,
+#dock[data-dock="side"] {
+  right: auto;
+  bottom: 56px;
+  width: 280px;
+  flex-flow: column nowrap;
+  align-items: stretch;
+  justify-content: flex-start;
+}
+
+#dock[data-dock="paper"] {
+  top: auto;
+  bottom: 56px;
+  align-items: flex-end;
+}
+
+.dialog {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: 340px;
+  max-width: calc(100vw - 24px);
+  max-height: calc(100vh - 8px);
+  border-radius: 10px;
+  background: rgba(250, 248, 244, 0.98);
+  box-shadow: 0 6px 24px rgba(40, 30, 15, 0.2);
+  color: #2a251f;
+  font-size: 13px;
+  pointer-events: auto;
+}
+
+.dialog[hidden] {
+  display: none;
+}
+
+.dialog:not(.pinned) {
+  position: fixed;
+}
+
+.dialog.dragging {
+  box-shadow: 0 12px 36px rgba(40, 30, 15, 0.32);
+}
+
+#dock[data-dock="side"] > .pinned {
+  width: auto;
+  min-height: 0;
+  max-height: 100%;
+}
+
+/* the coach card keeps its height; a panel under it scrolls */
+#dock[data-dock="side"] > #coach.pinned {
+  flex-shrink: 0;
+}
+
+#dock:not([data-dock="side"]) > .pinned {
+  max-height: 45vh;
+}
+
+.dialog-bar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  padding: 2px 2px 0 14px;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.dialog.dragging .dialog-bar {
+  cursor: grabbing;
+}
+
+.dialog-bar h2 {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  font-size: 15px;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dialog-bar button {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: #6b6256;
+  font: inherit;
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.dialog-bar button:hover {
+  background: rgba(40, 36, 30, 0.07);
+}
+
+.dialog-bar .pin[aria-pressed="true"] {
+  --pin-fill: currentColor;
+  color: #2f8f8a;
+}
+
+.dialog-bar .pin[aria-pressed="false"] svg {
+  transform: rotate(40deg);
+}
+
+.dialog-body {
+  min-height: 0;
+  overflow-y: auto;
+}
+
+/* --- the tuner */
+
+#tuner {
+  width: 380px;
+}
+
+#tuner .dialog-body {
+  padding: 0 16px 16px;
+  text-align: center;
+}
+
 #tuner .tuner-choices {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-}
-
-#tuner h2 {
-  margin: 0;
-  font-size: 15px;
-}
-
-#tuner-close {
-  border: 0;
-  background: none;
-  font-size: 20px;
-  line-height: 1;
-  color: #6b6256;
-  cursor: pointer;
 }
 
 #tuner .tuner-choices {
@@ -559,6 +667,40 @@ body {
   border-color: #2f8f8a;
   background: #2f8f8a;
   color: #fff;
+}
+
+/* in the dock beside the music: narrower */
+#dock[data-dock="side"] > #tuner.pinned .tuner-choices {
+  flex-wrap: wrap;
+}
+
+#dock[data-dock="side"] > #tuner.pinned #tuner-note {
+  font-size: 64px;
+}
+
+/* above or below the music: shallow, the note beside the meter */
+#dock:not([data-dock="side"]) > #tuner.pinned {
+  width: 560px;
+}
+
+#dock:not([data-dock="side"]) > #tuner.pinned .dialog-body {
+  display: grid;
+  grid-template: "choices choices" auto "note meter" auto "note scale" auto "other trace" auto "says trace" auto "strings strings" auto "tone tone" auto / 40% 1fr;
+  align-items: center;
+  column-gap: 14px;
+  padding-bottom: 10px;
+}
+
+#dock:not([data-dock="side"]) > #tuner.pinned {
+  & .tuner-choices { grid-area: choices; margin: 0 0 4px; }
+  & #tuner-note { grid-area: note; font-size: 48px; }
+  & #tuner-other { grid-area: other; font-size: 11px; }
+  & #tuner-meter { grid-area: meter; height: 30px; margin: 4px 0 2px; }
+  & .tuner-scale { grid-area: scale; }
+  & #tuner-says { grid-area: says; font-size: 14px; }
+  & #tuner-trace { grid-area: trace; height: 40px; margin: 4px 0 0; }
+  & #tuner-strings { grid-area: strings; margin-top: 6px; }
+  & .tuner-tone { grid-area: tone; margin-top: 6px; }
 }
 
 /* --- the piece: library button and part picker, top left */
@@ -1076,50 +1218,11 @@ segno-select[hidden] {
   appearance: none;
 }
 
-/* --- the metronome: a panel over the foot of the stand, where the tuner opens (one at a time) */
+/* --- the metronome */
 
-#metronome[hidden] {
-  display: none;
-}
-
-#metronome {
-  position: fixed;
-  left: 50%;
-  bottom: 56px;
-  transform: translateX(-50%);
-  box-sizing: border-box;
-  width: 340px;
-  max-width: calc(100vw - 24px);
-  max-height: calc(100vh - 116px);
-  overflow-y: auto;
-  padding: 10px 16px 16px;
-  border-radius: 10px;
-  background: rgba(250, 248, 244, 0.97);
-  box-shadow: 0 6px 24px rgba(40, 30, 15, 0.18);
-  color: #2a251f;
-  font-size: 13px;
+#metronome .dialog-body {
+  padding: 0 16px 16px;
   text-align: center;
-  z-index: 2;
-}
-
-#metronome header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-
-#metronome h2 {
-  margin: 0;
-  font-size: 15px;
-}
-
-#metronome-close {
-  border: 0;
-  background: none;
-  font-size: 20px;
-  line-height: 1;
-  color: #6b6256;
-  cursor: pointer;
 }
 
 #metronome .metronome-tempo {
@@ -1131,6 +1234,7 @@ segno-select[hidden] {
 }
 
 #metronome .metronome-tempo button {
+  flex: none;
   width: 40px;
   height: 40px;
   border: 1px solid rgba(40, 36, 30, 0.2);
@@ -1302,51 +1406,69 @@ segno-select[hidden] {
   font-variant-numeric: tabular-nums;
 }
 
-/* --- guided practice: the Practice panel (bottom right, above the controls) and the coach card (top middle) */
+/* above or below the music: shallow, the buttons beside the tempo and the choices in a row */
+#dock:not([data-dock="side"]) > #metronome.pinned {
+  width: 460px;
+
+  & .dialog-body {
+    display: grid;
+    grid-template: "tempo actions" auto "slider where" auto "marked lights" auto "choices choices" auto / 1fr auto;
+    align-items: center;
+    column-gap: 14px;
+    padding-bottom: 10px;
+  }
+  & .metronome-tempo { grid-area: tempo; gap: 6px; margin: 0; }
+  & .metronome-tempo button { width: 34px; height: 34px; }
+  & #metronome-bpm { font-size: 24px; }
+  & .metronome-actions { grid-area: actions; }
+  & .metronome-actions button { min-width: 58px; padding: 7px 10px; }
+  & #metronome-slider { grid-area: slider; min-width: 0; margin: 4px 0; }
+  & #metronome-where { grid-area: where; margin: 0; }
+  & #metronome-marked { grid-area: marked; }
+  & #metronome-lights { grid-area: lights; gap: 6px; margin: 4px 0; }
+  & .metronome-choices { grid-area: choices; grid-template-columns: repeat(3, minmax(0, 1fr)); margin-top: 4px; }
+  & .metronome-choices label { display: flex; flex-direction: column; min-width: 0; font-size: 11px; }
+}
+
+@media (max-width: 699px) {
+  #dock:not([data-dock="side"]) > .dialog.pinned {
+    width: 100%;
+  }
+}
+
+/* a phone, either way up, has little room for two: the coach card keeps its title and buttons, the panel scrolls */
+@media (max-width: 699px), (max-height: 500px) {
+  #dock:has(> .dialog.pinned:not(#coach, [hidden])) > #coach.pinned :is(.text, .detail) {
+    display: none;
+  }
+
+  #dock:has(> #coach.pinned:not([hidden])) > .dialog.pinned:not(#coach) {
+    max-height: 30vh;
+  }
+
+  #dock[data-dock="side"]:has(> #coach.pinned:not([hidden])) > .dialog.pinned:not(#coach) {
+    max-height: none;
+  }
+
+  #dock[data-dock="side"] > #coach.pinned {
+    max-height: 55%;
+  }
+
+  #dock[data-dock="side"]:has(> .dialog.pinned:not(#coach, [hidden])) {
+    top: 46px;
+    bottom: 8px;
+  }
+}
+
+/* --- guided practice: the Practice panel and the coach card */
 
 #excerpt[hidden],
-#practice[hidden],
-#coach[hidden][hidden],
 .remote-how[hidden] {
   display: none;
 }
 
-#practice {
-  position: fixed;
-  right: 12px;
-  bottom: 56px;
-  width: 340px;
-  max-width: calc(100vw - 24px);
-  max-height: calc(100vh - 120px);
-  overflow-y: auto;
+#practice .dialog-body {
   padding-bottom: 10px;
-  border-radius: 10px;
-  background: rgba(250, 248, 244, 0.97);
-  box-shadow: 0 6px 24px rgba(40, 30, 15, 0.18);
-  color: #2a251f;
-  font-size: 13px;
-  z-index: 2;
-}
-
-#practice header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 10px 12px 0 14px;
-}
-
-#practice h2 {
-  margin: 0;
-  font-size: 15px;
-}
-
-#practice .close {
-  border: 0;
-  background: none;
-  font-size: 20px;
-  line-height: 1;
-  color: #6b6256;
-  cursor: pointer;
 }
 
 #practice .where {
@@ -1387,7 +1509,7 @@ segno-select[hidden] {
   margin-right: 4px;
 }
 
-#practice button {
+#practice .dialog-body button {
   padding: 4px 10px;
   border: 1px solid rgba(40, 36, 30, 0.25);
   border-radius: 6px;
@@ -1397,18 +1519,18 @@ segno-select[hidden] {
   cursor: pointer;
 }
 
-#practice button.primary {
+#practice .dialog-body button.primary {
   border-color: #2f8f8a;
   background: #2f8f8a;
   color: #fff;
 }
 
-#practice button:disabled {
+#practice .dialog-body button:disabled {
   opacity: 0.5;
   cursor: default;
 }
 
-#practice button.link {
+#practice .dialog-body button.link {
   padding: 0;
   border: 0;
   background: none;
@@ -1488,78 +1610,33 @@ segno-select[hidden] {
   padding: 6px 14px 0;
 }
 
-/* view/card-place.ts sets data-dock: the place where the card leaves the music its size */
+/* first in the dock, whatever else is there */
 #coach {
-  position: fixed;
-  top: 52px;
-  left: 50%;
-  transform: translateX(-50%);
-  box-sizing: border-box;
-  width: 410px;
-  max-width: calc(100vw - 24px);
-  max-height: calc(100vh - 108px);
-  overflow-y: auto;
-  padding: 12px 44px 12px 14px;
-  border-radius: 10px;
-  background: rgba(250, 248, 244, 0.98);
-  box-shadow: 0 6px 24px rgba(40, 30, 15, 0.22);
-  color: #2a251f;
-  font-size: 13px;
-  z-index: 3;
+  order: -1;
+  width: 320px;
 }
 
-#coach[data-dock="side"] {
-  left: 12px;
-  transform: none;
-  width: 260px;
-}
-
-#coach[data-dock="paper"] {
-  top: auto;
-  bottom: 56px;
-}
-
-#coach .close {
-  position: absolute;
-  top: 4px;
-  right: 4px;
-  width: 36px;
-  height: 36px;
-  padding: 0;
-  border: 0;
-  background: none;
-  font-size: 20px;
-  line-height: 1;
+#coach .dialog-bar h2 {
   color: #6b6256;
+  font-size: 12px;
+  font-weight: 400;
+  white-space: normal;
+}
+
+#coach .dialog-body {
+  padding: 0 14px 12px;
 }
 
 /* above or below the music, a wide screen has the buttons beside the words: a shallower card */
 @media (min-width: 700px) {
-  #coach:not([data-dock="side"]) {
-    display: flex;
-    align-items: center;
-    gap: 20px;
+  #dock:not([data-dock="side"]) > #coach.pinned {
     width: 740px;
-  }
 
-  #coach:not([data-dock="side"]) .says {
-    flex: 1;
+    & .dialog-body { display: flex; align-items: center; gap: 20px; }
+    & .says { flex: 1; }
+    & .says > :last-child { margin-bottom: 0; }
+    & .buttons { max-width: 50%; justify-content: flex-end; }
   }
-
-  #coach:not([data-dock="side"]) .says > :last-child {
-    margin-bottom: 0;
-  }
-
-  #coach:not([data-dock="side"]) .buttons {
-    max-width: 50%;
-    justify-content: flex-end;
-  }
-}
-
-#coach .kicker {
-  color: #6b6256;
-  font-size: 11px;
-  letter-spacing: 0.02em;
 }
 
 #coach .title {
@@ -1590,7 +1667,7 @@ segno-select[hidden] {
   gap: 8px;
 }
 
-#coach button {
+#coach .dialog-body button {
   padding: 6px 12px;
   border: 1px solid rgba(40, 36, 30, 0.25);
   border-radius: 6px;
@@ -1600,13 +1677,13 @@ segno-select[hidden] {
   cursor: pointer;
 }
 
-#coach button.primary {
+#coach .dialog-body button.primary {
   border-color: #2f8f8a;
   background: #2f8f8a;
   color: #fff;
 }
 
-#coach button.toggle.on {
+#coach .dialog-body button.toggle.on {
   border-color: #2f8f8a;
   background: rgba(47, 143, 138, 0.12);
   color: #1f6f6a;

@@ -5,6 +5,7 @@
  * to be continued from the panel; the player can open anything else at any
  * time. Feedback describes, never grades (Segno's rule).
  */
+import { makeDialog } from '../ui/dialog'
 import type { Coach, CoachButton, CoachCard } from './coach'
 import { addStep, checkIn, daysBetween, exportLog, localDate, allSteps, onLogChange, setCheckIn, type Lips, type Outcome, type StepRecord } from './log'
 import { TRUMPET_COMEBACK, type Block, type BlockId, type DayContext, type Programme, type Step } from './programme'
@@ -73,9 +74,8 @@ export function guideView(stand: Stand, coach: Coach, openSettings: () => void) 
   const button = document.getElementById('practice-button') as HTMLButtonElement
   const panel = document.createElement('aside')
   panel.id = 'practice'
-  panel.hidden = true
   panel.setAttribute('aria-label', 'Practice')
-  document.body.append(panel)
+  const dialog = makeDialog(panel, { title: 'Practice', onClose: () => setOpen(false) })
   let running: BlockId | null = null
   /** Which run of a block is the current one: another block starting, or the player closing the card, ends the last. */
   let currentRun = 0
@@ -104,14 +104,6 @@ export function guideView(stand: Stand, coach: Coach, openSettings: () => void) 
 
   async function render() {
     const t = await today()
-    const head = el('header')
-    const h2 = el('h2', '', 'Practice')
-    const close = el('button', 'close', '×')
-    close.type = 'button'
-    close.setAttribute('aria-label', 'Close')
-    close.addEventListener('click', () => setOpen(false))
-    head.append(h2, close)
-
     const where = el('p', 'where', `${t.programme.title} · week ${t.ctx.week} · day ${t.ctx.day}`)
 
     // the last fortnight: a square per day, filled where something was played
@@ -182,7 +174,7 @@ export function guideView(stand: Stand, coach: Coach, openSettings: () => void) 
     })
     foot.append(exp, remote)
 
-    panel.replaceChildren(...[head, where, strip, lips, advice, blocks, foot].filter((x): x is HTMLElement => !!x))
+    dialog.body.replaceChildren(...[where, strip, lips, advice, blocks, foot].filter((x): x is HTMLElement => !!x))
   }
 
   async function download() {
@@ -194,17 +186,22 @@ export function guideView(stand: Stand, coach: Coach, openSettings: () => void) 
     setTimeout(() => URL.revokeObjectURL(a.href), 10_000)
   }
 
+  let wanted = false
   function setOpen(open: boolean) {
-    panel.hidden = !open
+    wanted = open
     button.setAttribute('aria-expanded', String(open))
-    if (open) render().catch(console.error)
+    if (!open) return dialog.hide()
+    // filled in first, so the music makes room for it once
+    render()
+      .catch(console.error)
+      .finally(() => wanted && dialog.open())
   }
   button.addEventListener('click', () => {
     button.blur()
-    setOpen(panel.hidden === true)
+    setOpen(!wanted)
   })
   onLogChange(() => {
-    if (!panel.hidden) render().catch(console.error)
+    if (dialog.isOpen) render().catch(console.error)
   })
 
   async function askLips(force = false): Promise<Lips | null> {
@@ -219,7 +216,7 @@ export function guideView(stand: Stand, coach: Coach, openSettings: () => void) 
     })
     if (!v) return null
     await setCheckIn(v as Lips)
-    coach.hide()
+    coach.hide(!!running)
     return v as Lips
   }
 
@@ -286,7 +283,7 @@ export function guideView(stand: Stand, coach: Coach, openSettings: () => void) 
         ownTakes()
         running = null
       }
-      if (!panel.hidden) render().catch(console.error)
+      if (dialog.isOpen) render().catch(console.error)
     }
   }
 

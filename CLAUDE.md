@@ -106,6 +106,12 @@ Scan → user's own ai → MusicXML ──────────────�
 - `src/ui/select.ts` — `<segno-select>`, Segno's own drop-down (button + listbox popover, full keyboard and
   type-ahead), used instead of `<select>` everywhere so it looks and works the same in every browser and on phones.
   Use it for any new picker; options from code go through `setOptions`, and `change` fires only when the user picks.
+- `src/ui/dialog.ts` — the dialog Practice, the coach card, the metronome and the tuner share (`makeDialog`): a bar with
+  a pin and an ×, over a body that scrolls. It opens pinned, in `#dock`, and takes room: `src/view/dock-place.ts` puts
+  the dock where the music keeps its size (beside the pages, on blank paper under the last line, or above) and the
+  camera fits the pages in the rest. Dragged by its bar or unpinned, it floats and takes none. A panel opening pinned
+  closes the one pinned before it; the coach card stays. Use it for any new panel that is open while playing, with a
+  shallow layout for a dock that isn't `side`.
 - `src/geometry/` — `matrix.ts` (2D affine, SVG order), `path.ts` (SVG path → flattened contours, all commands).
 - `src/render/renderer.ts` — WebGL2. Glyphs and fills: stencil-then-cover nonzero fills from outlines, instanced per
   glyph, so they stay sharp at any zoom (no atlas). Lines: instanced quads with a one-device-pixel minimum width.
@@ -156,9 +162,8 @@ Scan → user's own ai → MusicXML ──────────────�
   practice day, what's been played); the first is the trumpet comeback from David's vault note "Trumpet Comeback -
   Daily Routine and Leveled Pieces". Steps point at a public-library version id (`v-…`) or words from a My library
   title (the personal *Comeback Warm-up*), with a section or bars. `guide.ts`: the Practice button's panel (today's
-  blocks, the lip check-in, a fortnight strip, Export log) and the step runner on the coach card (`coach.ts`, top
-  middle; × closes it and stops the block; `view/card-place.ts` puts it where the music keeps its size: beside the
-  pages, on blank paper under the last line, or above): open the step at its tempo, listen, the review in a line (the
+  blocks, the lip check-in, a fortnight strip, Export log) and the step runner on the coach card (`coach.ts`;
+  × closes it and stops the block): open the step at its tempo, listen, the review in a line (the
   Review panel stays closed; the card's Show review opens it), Next / Again / Slower / I'm tired, a rest timer as long
   as the sound lasted, counted from the last note (`playedUntil`), so time on the review is rest too. `log.ts`: the practice log in IndexedDB (`segno-practice`), one record per take or step (every
   take is logged, with who ran it: guide, remote, own). `stand.ts`: the `Stand` interface main.ts implements for the

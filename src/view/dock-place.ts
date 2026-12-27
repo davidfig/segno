@@ -1,6 +1,6 @@
 /**
- * Where the coach card goes, so the music keeps its size and nothing sits on it: in the first of these places that
- * leaves the pages as large as they are without the card.
+ * Where the dock goes (the pinned dialogs, `ui/dialog.ts`), so the music keeps its size and nothing sits on it: in the
+ * first of these places that leaves the pages as large as they are without it.
  *
  * - `side`: a column on the left, with the pages moved over into the room beside it (most landscape screens).
  * - `paper`: over the blank paper below the last line, for a study that ends partway down its page.
@@ -8,6 +8,7 @@
  *
  * Where none of them does (a full page on an upright tablet), the one that leaves the pages largest.
  */
+import { onDockChange, pinnedDialogs } from '../ui/dialog'
 import type { Scene } from '../layout/scene'
 import type { Camera, Insets } from './camera'
 
@@ -35,19 +36,22 @@ export function musicBottom(scene: Scene): number {
   return bottom
 }
 
-export function cardPlacer(card: HTMLElement, camera: Camera) {
+export function dockPlacer(element: HTMLElement, camera: Camera) {
   /** How low the music goes, or null while pages are still coming. */
   let lowest: number | null = null
   let dock: Dock | null = null
-  /** Room kept above the pages: the tallest card since it came up, so the music doesn't move as the player starts. */
+  /** Room kept above the pages: the tallest the dock has been, so the music doesn't move as the player starts. */
   let covered = 0
-  /** The tallest card since it came up, for the same reason: on blank paper it must have room for that one. */
+  /** The tallest the dock has been, for the same reason: on blank paper it must have room for that. */
   let tallest = 0
   let sizedFor = ''
+  /** The dialogs in the dock: others start those heights again. */
+  let holding: HTMLElement[] = []
+  let emptied = 0
 
   function tryDock(d: Dock): { insets: Insets; ratio: number } {
-    card.dataset.dock = d
-    const r = card.getBoundingClientRect()
+    element.dataset.dock = d
+    const r = element.getBoundingClientRect()
     const alone = camera.fit(NONE)
     if (d === 'paper') {
       tallest = Math.max(tallest, r.height)
@@ -60,18 +64,20 @@ export function cardPlacer(card: HTMLElement, camera: Camera) {
   }
 
   function place(animate = true) {
-    if (card.hidden) {
+    clearTimeout(emptied)
+    const pinned = pinnedDialogs()
+    if (!pinned.length) {
       dock = null
+      holding = []
       covered = tallest = 0
       camera.setInsets(NONE, animate)
       return
     }
     const size = `${camera.width}×${camera.height}`
-    if (size !== sizedFor) {
-      dock = null
-      covered = tallest = 0
-    }
+    if (size !== sizedFor) dock = null
+    if (size !== sizedFor || pinned.length !== holding.length || pinned.some((d) => !holding.includes(d))) covered = tallest = 0
     sizedFor = size
+    holding = pinned
     // where it already is, if that still does; else the first place that does; else the one that shrinks the pages least
     const order = dock ? [dock, ...DOCKS.filter((d) => d !== dock)] : DOCKS
     let best: { d: Dock; insets: Insets; ratio: number } | null = null
@@ -81,13 +87,19 @@ export function cardPlacer(card: HTMLElement, camera: Camera) {
       if (t.ratio >= SAME) break
     }
     dock = best!.d
-    card.dataset.dock = dock
+    element.dataset.dock = dock
     covered = dock === 'top' ? best!.insets.top : 0
     camera.setInsets(best!.insets, animate)
   }
 
-  // the card came, went, or says something longer or shorter
-  new ResizeObserver(() => place()).observe(card)
+  onDockChange(() => {
+    clearTimeout(emptied)
+    // one dialog often gives way to another (Practice to its first card): the music waits a moment before it moves back
+    if (pinnedDialogs().length) place()
+    else emptied = window.setTimeout(place, 80)
+  })
+  // a dialog says something longer or shorter
+  new ResizeObserver(() => pinnedDialogs().length && place()).observe(element)
 
   return {
     /** The view has a new size, and the camera knows it. */

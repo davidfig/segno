@@ -1,9 +1,11 @@
 /**
- * The coach card: one small card at the top of the stand that the guide and a remote coach use to say what's next,
+ * The coach card: one small card on the stand that the guide and a remote coach use to say what's next,
  * ask a question with buttons, or count down a rest. One at a time: showing another replaces it, and the one replaced
- * answers null. Its × closes it, which also answers null (a remote coach waiting for an answer gets `closed`). The
- * stand finds it a place off the music (`view/card-place.ts`), as long as the player hasn't zoomed in.
+ * answers null. Its × closes it, which also answers null (a remote coach waiting for an answer gets `closed`). It is a
+ * dialog like the others (`ui/dialog.ts`): pinned beside the music, or dragged off to float.
  */
+
+import { makeDialog } from '../ui/dialog'
 
 export interface CoachButton {
   label: string
@@ -12,7 +14,7 @@ export interface CoachButton {
 }
 
 export interface CoachCard {
-  /** A small line above the title: "Block A · step 2 of 5", "From your coach". */
+  /** The name in its bar: "Block A · step 2 of 5", "From your coach". */
   kicker?: string
   title?: string
   text?: string
@@ -40,11 +42,13 @@ interface Showing {
 export function coachCard() {
   const card = document.createElement('aside')
   card.id = 'coach'
-  card.hidden = true
-  card.setAttribute('aria-live', 'polite')
-  document.body.append(card)
+  card.setAttribute('aria-label', 'Coach')
+  const dialog = makeDialog(card, { title: 'Practice', onClose: dismiss, keep: true })
+  dialog.body.setAttribute('aria-live', 'polite')
 
   let showing: Showing | null = null
+  /** Hidden only between two cards: the next one shows where this one was, pinned or floating. */
+  let between = false
   /** Draws the card's switch as it is now. */
   let redraw = () => {}
   /** Told when the player closes the card. */
@@ -70,12 +74,7 @@ export function coachCard() {
     settle(null)
     lastAnswer = null
     redraw = () => {}
-    const close = document.createElement('button')
-    close.type = 'button'
-    close.className = 'close'
-    close.textContent = '×'
-    close.setAttribute('aria-label', 'Close')
-    close.addEventListener('click', dismiss)
+    dialog.title = c.kicker ?? 'Practice'
     const parts: HTMLElement[] = []
     const el = (tag: string, cls: string, text?: string) => {
       const e = document.createElement(tag)
@@ -83,7 +82,6 @@ export function coachCard() {
       if (text) e.textContent = text
       return e
     }
-    if (c.kicker) parts.push(el('div', 'kicker', c.kicker))
     if (c.title) parts.push(el('h2', 'title', c.title))
     if (c.text) parts.push(el('p', 'text', c.text))
     let clock: HTMLElement | null = null
@@ -128,8 +126,9 @@ export function coachCard() {
       }
       all.push(row)
     }
-    card.replaceChildren(...all, close)
-    card.hidden = false
+    dialog.body.replaceChildren(...all)
+    dialog.open(between)
+    between = false
     return new Promise((resolve) => {
       const s: Showing = { resolve, timer: null, onClose: c.onClose }
       showing = s
@@ -146,9 +145,10 @@ export function coachCard() {
     })
   }
 
-  function hide() {
+  function hide(forNow = false) {
     settle(null)
-    card.hidden = true
+    between = forNow
+    dialog.hide()
   }
 
   /** The player closed the card: whoever showed it gets null, as if hidden, but a coach waiting for an answer is told. */
@@ -193,14 +193,9 @@ export function coachCard() {
     set onDismiss(fn: () => void) {
       onDismiss = fn
     },
-    /** The card itself, for placing it (view/card-place.ts). */
-    element: card,
-    get visible() {
-      return !card.hidden
-    },
     /** What the card says now, for a remote coach's get_state. */
     get text(): string | null {
-      return card.hidden ? null : card.innerText.replace(/\n*×\s*$/, '').replace(/\s+\n/g, '\n').trim()
+      return dialog.isOpen ? `${dialog.title}\n${dialog.body.innerText.replace(/\s+\n/g, '\n').trim()}` : null
     },
   }
 }

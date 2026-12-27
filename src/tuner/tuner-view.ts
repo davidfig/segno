@@ -6,6 +6,7 @@
  * says how far off a note is and doesn't grade it.
  */
 import { Capture, captureProblem, type Source } from '../practice/capture'
+import { makeDialog, repeatOnHold } from '../ui/dialog'
 import type { SegnoSelect } from '../ui/select'
 import { INSTRUMENTS, instrumentById, instrumentFor, noteName } from './instruments'
 import { ReferenceTone } from './tone'
@@ -40,6 +41,7 @@ interface Point {
  */
 export function tunerView(onOpen: () => void, part: () => { semitones: number; name: string } | null) {
   const panel = byId('tuner')
+  const dialog = makeDialog(panel, { title: 'Tuner', onClose: close })
   const button = byId<HTMLButtonElement>('tuner-button')
   const instrumentSelect = byId<SegnoSelect>('tuner-instrument')
   const a4Output = byId<HTMLOutputElement>('tuner-a4')
@@ -296,7 +298,7 @@ export function tunerView(onOpen: () => void, part: () => { semitones: number; n
   async function open(source: Source = 'microphone') {
     onOpen()
     matchPart()
-    panel.hidden = false
+    dialog.open()
     button.setAttribute('aria-expanded', 'true')
     history = []
     clear('Starting…')
@@ -322,36 +324,15 @@ export function tunerView(onOpen: () => void, part: () => { semitones: number; n
     showTone()
     tuner = null
     cancelAnimationFrame(frame)
-    panel.hidden = true
+    dialog.hide()
     button.setAttribute('aria-expanded', 'false')
   }
 
   buildStrings()
   button.addEventListener('click', () => {
     button.blur() // so page-turn pedals reach the music
-    if (panel.hidden) open()
-    else close()
-  })
-  byId('tuner-close').addEventListener('click', close)
-  window.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && !panel.hidden && !e.defaultPrevented) close()
+    if (dialog.isOpen) close()
+    else open()
   })
   return { open, close }
-}
-
-/** Runs `step` on a click, and again and again while the button is held. */
-function repeatOnHold(button: HTMLElement, step: () => void) {
-  let timer = 0
-  const stop = () => clearTimeout(timer)
-  button.addEventListener('pointerdown', (e) => {
-    if (e.button !== 0) return
-    step()
-    const again = (wait: number) => (timer = window.setTimeout(() => (step(), again(80)), wait))
-    again(400)
-  })
-  for (const type of ['pointerup', 'pointerleave', 'pointercancel']) button.addEventListener(type, stop)
-  // keyboards click without a pointer
-  button.addEventListener('click', (e) => {
-    if (e.detail === 0) step()
-  })
 }

@@ -9,6 +9,7 @@
  * played with the metronome before starts at its marked tempo, else at the last one used. It starts at the first bar of
  * the page on the stand (`startBar`).
  */
+import { makeDialog, repeatOnHold } from '../ui/dialog'
 import type { SegnoSelect } from '../ui/select'
 import { readBars } from './bar-map'
 import { beatSign, clampBpm, Metronome, TapTempo, type Beat, type Meter } from './metronome'
@@ -25,12 +26,11 @@ type Sound = keyof typeof VOLUMES
 const byId = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
 
 /**
- * `onOpen` runs as the panel opens (to close the tuner, which sits in the same place); `startBar` says where to start:
- * a bar as the timeline counts them (every bar from 1).
+ * `startBar` says where to start: a bar as the timeline counts them (every bar from 1).
  */
-export function metronomeView(onOpen: () => void, startBar: () => number) {
+export function metronomeView(startBar: () => number) {
   const metronome = new Metronome()
-  const panel = byId('metronome')
+  const dialog = makeDialog(byId('metronome'), { title: 'Metronome', onClose: close })
   const button = byId<HTMLButtonElement>('metronome-button')
   const buttonLabel = byId('metronome-button-label')
   const bpmOutput = byId<HTMLOutputElement>('metronome-bpm')
@@ -237,22 +237,20 @@ export function metronomeView(onOpen: () => void, startBar: () => number) {
   // --- the panel
 
   function open() {
-    onOpen()
     placeStart()
     show()
-    panel.hidden = false
+    dialog.open()
     button.setAttribute('aria-expanded', 'true')
   }
   function close() {
-    panel.hidden = true
+    dialog.hide()
     button.setAttribute('aria-expanded', 'false')
   }
   button.addEventListener('click', () => {
     button.blur() // let page-turn pedals (Space, Page Down) reach the music
-    if (panel.hidden) open()
-    else close()
+    if (dialog.isOpen) close()
+    else open()
   })
-  byId('metronome-close').addEventListener('click', close)
 
   return {
     metronome,
@@ -282,7 +280,7 @@ export function metronomeView(onOpen: () => void, startBar: () => number) {
     },
     /** The stand moved: where it would start may have too. */
     refresh() {
-      if (panel.hidden || metronome.running) return
+      if (!dialog.isOpen || metronome.running) return
       placeStart()
       show()
     },
@@ -300,20 +298,4 @@ export function metronomeView(onOpen: () => void, startBar: () => number) {
       show()
     },
   }
-}
-
-function repeatOnHold(button: HTMLElement, step: () => void) {
-  let timer = 0
-  const stop = () => clearTimeout(timer)
-  button.addEventListener('pointerdown', (e) => {
-    if (e.button !== 0) return
-    step()
-    const again = (wait: number) => (timer = window.setTimeout(() => (step(), again(80)), wait))
-    again(400)
-  })
-  for (const type of ['pointerup', 'pointerleave', 'pointercancel']) button.addEventListener(type, stop)
-  // keyboards click without a pointer
-  button.addEventListener('click', (e) => {
-    if (e.detail === 0) step()
-  })
 }

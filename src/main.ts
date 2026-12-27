@@ -25,7 +25,8 @@ import { publicView } from './library/public-view'
 import { catalogue, fold, search } from './library/public-library'
 import { describeExcerpt, excerpt, sectionsOf, type Excerpt } from './library/excerpt'
 import { coachCard } from './guide/coach'
-import { cardPlacer } from './view/card-place'
+import { dockPlacer } from './view/dock-place'
+import { dock, onDialogOpen } from './ui/dialog'
 import { guideView, logTake, takeContext } from './guide/guide'
 import type { Target } from './guide/programme'
 import type { Stand, TakeResult } from './guide/stand'
@@ -90,7 +91,7 @@ function frame(now: number) {
   if (updatePageFade(dt)) dirty = true
   if (renderer.resize()) {
     camera.resize(stage.clientWidth, stage.clientHeight)
-    cardPlace.resized()
+    dockPlace.resized()
   }
   if (practice) {
     turnAhead()
@@ -552,15 +553,11 @@ listenButton.addEventListener('click', () => {
 
 const tuner = tunerView(() => {
   if (listenButton.classList.contains('on')) stopListening()
-  metronomeUi.close()
-  settingsPanel.hidden = true
-  libraryPanel.hidden = true
 }, () => (timeline.length ? { semitones: -timeline[0].transpose, name: (piece?.parts.find((p) => p.id === piece?.part) ?? piece?.parts[0])?.name ?? '' } : null))
 
 // --- the metronome: on its own, or with Listen, which hears its clicks and looks past them
 
 const metronomeUi = metronomeView(
-  () => tuner.close(),
   // the first bar of the page on the stand (the left page of a spread), counted as the timeline counts them
   () => (scene?.measures.find((m) => m.page === camera.page)?.index ?? 0) + 1,
 )
@@ -1023,7 +1020,7 @@ async function show(xml: string) {
       camera.resize(stage.clientWidth, stage.clientHeight)
       camera.setPages([...next.pages])
     }
-    cardPlace.pages(next, last)
+    dockPlace.pages(next, last)
     updateOverlay()
     lastShown = performance.now()
   }
@@ -1222,7 +1219,16 @@ const stand: Stand = {
 }
 
 const coach = coachCard()
-const cardPlace = cardPlacer(coach.element, camera)
+const dockPlace = dockPlacer(dock, camera)
+// the library and Settings open over the dock: they give way to a panel the player opens, and to a card they would hide
+onDialogOpen((opened) => {
+  const card = opened.getBoundingClientRect()
+  for (const panel of [libraryPanel, settingsPanel]) {
+    const p = panel.getBoundingClientRect()
+    const hides = p.left < card.right && card.left < p.right && p.top < card.bottom && card.top < p.bottom
+    if (opened.id !== 'coach' || hides) panel.hidden = true
+  }
+})
 const guide = guideView(stand, coach, () => {
   libraryPanel.hidden = true
   settingsPanel.hidden = false
