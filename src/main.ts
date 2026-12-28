@@ -237,6 +237,9 @@ const KIND_ORDER: FindingKind[] = ['wrong', 'not-heard', 'intonation', 'rhythm']
 const LABEL_SIZE = 240 // world units, a staff space and a third
 const LABEL_FONT = '600 {size}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif' // as the renderer draws it
 const LABEL_GAP = 40 // world units of clear space kept around a label
+const LOST = 'Lost you here: play on'
+const LOST_SIZE = 480 // world units: read from behind an instrument
+const LOST_HALF = 2700 // about half that label's width, in world units: it stays on the page
 const HEAD_HALF = { x: 130, y: 100 } // a notehead's half-extent, in world units
 let followIndex: number | null = null
 let focused: number | null = null
@@ -284,11 +287,23 @@ function updateOverlay() {
   const barRect = (m: Measure, color?: string, alpha?: number): Highlight => ({
     x0: m.x0, y0: m.y0 - HOVER_PAD, x1: m.x1, y1: m.y1 + HOVER_PAD, color, alpha,
   })
-  for (const m of scene.measures) if (doubts.has(m.n)) rects.push(barRect(m, THEME.doubt, 0.14))
-  if (hovered) rects.push(barRect(hovered))
+  // (not during a take: a green box on a bar that may be misread was taken for the place)
+  if (!practice) for (const m of scene.measures) if (doubts.has(m.n)) rects.push(barRect(m, THEME.doubt, 0.14))
+  // (not during a take: a pointer left over another bar would look like the place)
+  if (hovered && !practice) rects.push(barRect(hovered))
+  // where the player is. Unsure, the box stays at the last sure place, paler and without its note; lost, it goes, and
+  // the bar where they were last heard says so
   const followed = followIndex !== null ? places[followIndex] : null
-  if (followed?.measure) rects.push(barRect(followed.measure, THEME.follow, 0.12))
-  if (followed) for (const h of followed.heads) discs.push({ x: h.x, y: h.y, r: 190, color: THEME.follow, alpha: 0.5 })
+  const sureness = practice?.place.sureness ?? 'sure'
+  if (followed?.measure && sureness !== 'lost') rects.push(barRect(followed.measure, THEME.follow, sureness === 'sure' ? 0.3 : 0.14))
+  if (followed?.measure && sureness === 'lost') {
+    const m = followed.measure
+    const page = scene.pages[m.page]
+    const x = Math.max(page.x + LOST_HALF, Math.min(page.x + page.width - LOST_HALF, (m.x0 + m.x1) / 2))
+    rects.push(barRect(m, THEME.lost, 0.14))
+    labels.push({ x, y: m.y0 - HOVER_PAD - 80, text: LOST, size: LOST_SIZE, color: THEME.lost })
+  }
+  if (followed && sureness === 'sure') for (const h of followed.heads) discs.push({ x: h.x, y: h.y, r: 190, color: THEME.follow, alpha: 0.5 })
   const focusPlace = focused !== null ? places[focused] : null
   if (focusPlace?.measure) rects.push(barRect(focusPlace.measure, THEME.follow, 0.22))
 
@@ -407,6 +422,7 @@ async function startListening(source: Source, countIn?: boolean, clicks?: boolea
     status.textContent = captureProblem(err)
     return false
   }
+  updateOverlay() // without the marks that aren't about where the player is
   const session = practice
   const metronome = metronomeUi.metronome
   if (countsIn) {
@@ -421,21 +437,21 @@ async function startListening(source: Source, countIn?: boolean, clicks?: boolea
   if (practice !== session) return false // stopped while the metronome was starting
   // the tempo the player is keeping to, until the follower has heard enough to say
   if (metronome.running) practice.follower.secondsPerQuarter = metronome.beatSeconds / metronome.meterAt(metronome.bar).beatQuarters
-  practice.follower.hint = () => {
+  practice.follower.hint = practice.place.hint = () => {
     const after = camera.page + camera.spread
     return { first: firstOnPage[camera.page] ?? 0, last: (firstOnPage[after] ?? timeline.length) - 1 }
   }
-  practice.onFollow = (update, note) => {
+  practice.onPlace = (place, note) => {
     // the metronome counts on from wherever the player went (a repeat, a jump back); in a take that goes by its count
     // the player follows it
     const metronome = metronomeUi.metronome
-    const session = practice
-    if (metronome.running && !countsIn && session?.follower.locked) {
+    const moved = place.sureness === 'sure' && place.index !== followIndex
+    if (metronome.running && !countsIn && moved) {
       const at = listener.contextTime(note.start)
-      if (at !== null) metronome.moveTo(timeline[update.index].q, at)
+      if (at !== null) metronome.moveTo(timeline[place.index].q, at)
     }
-    followIndex = update.index
-    const page = places[update.index]?.page ?? -1
+    followIndex = place.index < 0 ? null : place.index
+    const page = places[place.index]?.page ?? -1
     // act on the moment the player reaches another page, never continuously, so a turn by hand isn't fought
     if (page >= 0 && page !== followPage) {
       followPage = page
@@ -449,12 +465,12 @@ async function startListening(source: Source, countIn?: boolean, clicks?: boolea
 
 /** Turn ahead when the player is on the spread's last page and its end is a couple of seconds away. */
 function turnAhead() {
-  if (!practice || !scene || !camera.fitted || !practice.follower.locked) return
+  if (!practice || !scene || !camera.fitted || practice.place.sureness !== 'sure') return
   const lastShown = Math.min(scene.pages.length - 1, camera.page + camera.spread - 1)
   const next = lastShown + 1
   // (no places while the music is being laid out again)
   if (firstOnPage[next] === undefined || followPage !== lastShown || next >= scene.pages.length || turnedAheadFrom === lastShown) return
-  const left = practice.follower.timeUntil(firstOnPage[next], practice.now)
+  const left = practice.place.timeUntil(firstOnPage[next], practice.now)
   if (left < TURN_AHEAD_SECONDS) {
     turnedAheadFrom = lastShown
     camera.showPage(next)
@@ -465,11 +481,12 @@ function showFollowStatus() {
   if (!practice || countingIn) return
   const f = practice.follower
   let text = f instanceof CountFollower ? 'Listening, from the count-in' : 'Listening, start anywhere'
-  if (f.locked && f.position >= 0) {
-    const bpm = Math.round(60 / f.secondsPerQuarter)
-    text = `Bar ${timeline[f.position].bar} · ♩ ≈ ${bpm}`
-  } else if (f.position >= 0) {
-    text = `Listening (last heard in bar ${timeline[f.position].bar})`
+  const { index, sureness } = practice.place
+  if (index >= 0) {
+    const { bar } = timeline[index]
+    if (sureness === 'sure') text = `Bar ${bar} · ♩ ≈ ${Math.round(60 / (practice.place.secondsPerQuarter ?? f.secondsPerQuarter))}`
+    else if (sureness === 'unsure') text = `Near bar ${bar}, not sure where`
+    else text = `Lost you after bar ${bar}: play on, and it will find you after a few clear notes`
   }
   if (text !== lastStatus) status.textContent = lastStatus = text
 }

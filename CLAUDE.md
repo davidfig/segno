@@ -24,6 +24,10 @@ Commands: `pnpm dev` (port 5240) · `pnpm typecheck` · `pnpm build` · `pnpm pr
 - `practice:end <folder of .musicxml>  [--each]` — when a take that ends by itself ends: the last bars of each section,
   played slower than the count, muted, airy, the last note breaking. No take may end before its last note has. Run it after
   any change to `take-end.ts`, `count-follower.ts` or `segmenter.ts`.
+- `practice:place <folder of .musicxml>` — where the box is against where the player is, for playing that is off pitch,
+  cracked, muted, skips, repeats, goes back and pauses, from a count-in and by pitch. `SHOW=follower` judges the followers'
+  own guess (what the stand showed before `place.ts`; it fails). About a minute on 24 cores. Run it after any change to
+  `place.ts`, the followers or `segmenter.ts`.
 - `practice:check [fromBar toBar jumpAfter jumpTo [seed [secondsPerQuarter]]]` — a synthetic take with planted
   mistakes, held against what was put in. `ROUGH=all` (or `ROUGH=echo,detune,…`) makes it sound more like real playing
   (see `Roughness` in `synth.ts`); `LEAVE=567,601` also leaves out those events, `WRONG=571,590` plays them wrong;
@@ -132,6 +136,10 @@ Scan → user's own ai → MusicXML ──────────────�
     AudioNode, downsampled to ~24 kHz → `session.ts`, which runs `pitch-tracker.ts` (YIN, `yin.ts`, ported from
     music-companion) → `segmenter.ts` (frames → played notes) → `follower.ts` (live position, passes) and, on Stop,
     `review.ts` (per-pass alignment → not heard, a different note, intonation, rhythm).
+  - `place.ts` — what the stand *shows* of the place, apart from the followers (which the review and `take-end.ts` go
+    by): it weighs every place the player could be (a forward pass over next / skipped / repeated / a few back / a jump)
+    and is `sure`, `unsure` (the box stays, paler), `lost` (no box; the bar and status line say so) or `waiting`. Far
+    moves need two clear notes in a row. Green "may be misread" tints are hidden during a take, so the only box is the place.
   - `count-follower.ts` — the follower for a take with a count-in (the guide's, a coach's, or Listen's when it is
     set to count in): it goes by the beat and the rhythm, not pitch, and takes the player at their word about the notes, so cracks, air and poor intonation don't lose
     them; it never jumps back. The review then uses its places, and says "played X" only when a note is clearly another,

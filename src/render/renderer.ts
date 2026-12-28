@@ -22,6 +22,7 @@ export const THEME = {
   doubt: '#2f8f8a',
   /** Practice: the follow cursor, and the review's marks by kind. */
   follow: '#e8a33d',
+  lost: '#6b6256',
   marks: {
     'not-heard': '#6b7d99',
     wrong: '#d0453a',

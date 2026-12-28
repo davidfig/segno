@@ -47,6 +47,7 @@ const SURE_SETTLED = 0.45 // …or this near as it settled
 const STEP = 0.5 // semitones moved within…
 const STEP_READINGS = 10 // …this many readings (~210 ms); a drift or a waver is slower
 const BACK = 0.25 // semitones: a pitch this near the held note's last, soon after it, is that note again…
+const KEPT = 60 // frames in tune under a new name before the name the note began with is forgotten
 const BACK_FRAMES = 70 // …within ~1.5 s: a crack or a break in the sound, or the note tongued again
 
 export class Tuner {
@@ -76,6 +77,7 @@ export class Tuner {
   private missed = 0
   private midi: number | null = null
   /** Readings since the note began, its last few pitches, and frames heard in all. */
+  private kept = 0
   private age = 0
   /** The pitch has been near enough to the name for the name to be sure. */
   private sure = false
@@ -191,6 +193,9 @@ export class Tuner {
     }
     if (Math.abs(pitch - midi) <= (this.age === SETTLED ? SURE_SETTLED : SURE)) this.near = true
     if (++this.age > SETTLED && this.near) this.sure = true
+    // played well in tune as this note for a while: the first name was only the way in
+    this.kept = this.sure && Math.abs(pitch - midi) <= BACK ? this.kept + 1 : 0
+    if (this.kept > KEPT) this.first = null
     if (this.sure) this.held = { midi, pitch, frame: this.frames }
     return midi
   }

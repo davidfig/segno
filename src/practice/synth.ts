@@ -75,6 +75,11 @@ export interface Unsteady {
   stumble: number
   /** Quarters after the beat counted in that the first note comes. */
   entry: number
+  /** Share of notes played twice; after which the player goes back one to four notes and on from there; and skipped, half
+   * of them with the time they take and half without. */
+  repeat: number
+  backUp: number
+  skip: number
   /** A practice mute: a tenth of the level, a nasal tone with little fundamental, and breath under it. */
   muted: boolean
 }
@@ -115,6 +120,7 @@ export function synthTake(timeline: ScoreEvent[], options: SynthOptions): SynthT
     jumpAfter && jumpTo
       ? [...inBars(fromBar, jumpAfter), ...inBars(jumpTo, toBar)]
       : inBars(fromBar, toBar)
+  if (options.unsteady) order.splice(0, order.length, ...stumbled(order, options.unsteady, mulberry32((options.seed ?? 7) + 3000)))
   if (!order.length) throw new Error(`no notes in bars ${fromBar}–${toBar}`)
 
   // where in the played order each mistake goes: single notes at least a beat long, inside a phrase, away from the
@@ -169,11 +175,14 @@ export function synthTake(timeline: ScoreEvent[], options: SynthOptions): SynthT
         t += (prev.dur + 0.5) * spq
         mistakes.push({ kind: 'jump', event: e.index, detail: `back to bar ${e.bar}` })
       } else {
-        const rest = Math.max(0, e.q - (prev.q + prev.dur))
+        const went = order[k] - order[k - 1]
+        // again, or back: once the note before is over, and a moment to find the place. Over a note: in its time, or not
+        const gap = went === 1 ? e.q - prev.q : went < 1 ? prev.dur + (went < 0 ? 0.5 : 0) : order[k] % 2 ? prev.dur : e.q - prev.q
+        const rest = went === 1 ? Math.max(0, e.q - (prev.q + prev.dur)) : 0
         if (unsteady && shaky() < (unsteady.stumble ?? 0)) t += (0.7 + shaky()) * spq
         // rubato: the tempo swells and eases over four bars (sixteen quarters)
         const swell = rough.rubato ? 1 + 0.08 * Math.sin((2 * Math.PI * e.q) / 16 + swellPhase) : 1
-        t += (e.q - prev.q - rest + Math.min(rest, MAX_REST_QUARTERS)) * (spq / (unsteady?.tempo ?? 1)) * swell
+        t += (gap - rest + Math.min(rest, MAX_REST_QUARTERS)) * (spq / (unsteady?.tempo ?? 1)) * swell
       }
     }
     const kind = plan.get(k)
@@ -239,6 +248,24 @@ export function synthTake(timeline: ScoreEvent[], options: SynthOptions): SynthT
   // a quiet room
   for (let i = 0; i < samples.length; i++) samples[i] += (random() - 0.5) * 0.002
   return { samples, sampleRate, notes, mistakes, order }
+}
+
+/** The order a stumbling player plays in: some notes twice, some left out, and now and then back a few notes. */
+function stumbled(order: number[], { repeat = 0, backUp = 0, skip = 0 }: Partial<Unsteady>, random: () => number): number[] {
+  if (!repeat && !backUp && !skip) return order
+  const out: number[] = []
+  let furthest = -1 // going back happens once at any place
+  for (let k = 0; k < order.length; k++) {
+    const r = random()
+    if (k > 0 && k < order.length - 1 && r < skip) continue
+    out.push(order[k])
+    if (r > 1 - repeat) out.push(order[k])
+    if (k > furthest) {
+      furthest = k
+      if (k > 3 && random() < backUp) k -= 1 + Math.floor(random() * 4)
+    }
+  }
+  return out
 }
 
 const PARTIALS = 10

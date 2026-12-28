@@ -16,6 +16,7 @@
     "practice:count": "node --import ./tools/ts-hook.mjs tools/practice-count.ts",
     "practice:end": "node --import ./tools/ts-hook.mjs tools/practice-end.ts",
     "practice:entry": "node --import ./tools/ts-hook.mjs tools/practice-entry.ts",
+    "practice:place": "node --import ./tools/ts-hook.mjs tools/practice-place.ts",
     "practice:suite": "node --import ./tools/ts-hook.mjs tools/practice-suite.ts",
     "tuner:check": "node --import ./tools/ts-hook.mjs tools/tuner-check.ts",
     "line:check": "node --import ./tools/ts-hook.mjs tools/pitch-line-check.ts",

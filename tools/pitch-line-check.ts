@@ -120,6 +120,10 @@ if (!only) {
     line(`${name} 40¢ sharp from the start, climbing to 75¢${m}`, { seconds: 5, muted, pitch: (t) => ramp(n + 0.1, n + 0.42, 0, 0.45)(t) + ramp(0, 0.33, 1, 4)(t) }, always)
     line(`${name} 40¢ sharp, climbing to 70¢, then in to 20¢${m}`, { seconds: 6, muted, pitch: (t) => ramp(n + 0.4, n + 0.7, 0.8, 3)(t) - ramp(0, 0.5, 3.5, 4.5)(t) }, always)
     line(`${name} 40¢ flat from the start, sagging to 75¢${m}`, { seconds: 5, muted, pitch: (t) => ramp(n - 0.1, n - 0.42, 0, 0.45)(t) - ramp(0, 0.33, 1, 4)(t) }, always)
+    // the same, but well off for longer before it comes in
+    line(`${name} 56¢ sharp until 2 s, then in to 20¢${m}`, { seconds: 7, muted, pitch: (t) => n + 0.1 + (t < 2 ? ramp(0, 0.46, 0.1, 0.45)(t) : ramp(0.46, 0.1, 2, 2.6)(t)) }, (t) => (t < 3 ? null : n))
+    // scooped into from below, then true, then sagging near where it began
+    line(`${name} scooped into from 60¢ flat, then sagging 70¢${m}`, { seconds: 7, muted, pitch: (t) => ramp(n - 0.6, n, 0, 0.3)(t) - ramp(0, 0.7, 2.5, 4)(t) }, (t) => (t < 0.8 ? null : n))
     // tongued again on the same note, true this time; and a different note after a rest
     line(`${name} gone 70¢ sharp, then the next half step after a rest${m}`, { seconds: 6, muted, pitch: (t) => (t < 3 ? ramp(n + 0.1, n + 0.7, 0.5, 2.6)(t) : n + 1.05), level: (t) => (t > 3 && t < 3.7 ? 0 : 1) }, (t) => (t < 3 ? n : t < 3.8 ? null : n + 1))
   }

@@ -5,6 +5,7 @@
 import { CountFollower, type Count } from './count-follower'
 import { Follower, type FollowUpdate } from './follower'
 import { PitchTracker, type Frame } from './pitch-tracker'
+import { Place } from './place'
 import { review, type Review } from './review'
 import type { ScoreEvent } from './score'
 import { Segmenter, type PlayedNote } from './segmenter'
@@ -13,9 +14,13 @@ export class PracticeSession {
   readonly tracker: PitchTracker
   readonly segmenter = new Segmenter()
   readonly follower: Follower | CountFollower
+  /** What the stand shows of where the player is: the place, and how sure it is. */
+  readonly place: Place
   readonly notes: PlayedNote[] = []
   /** The player's position moved. */
   onFollow: (update: FollowUpdate, note: PlayedNote) => void = () => {}
+  /** The place shown, or how sure it is, changed with this note. */
+  onPlace: (place: Place, note: PlayedNote) => void = () => {}
   /** Every note as it starts, after the follower has placed it. */
   onNote: (note: PlayedNote) => void = () => {}
   /** Every frame, for meters and debugging. */
@@ -27,6 +32,7 @@ export class PracticeSession {
   constructor(timeline: ScoreEvent[], sampleRate: number, count?: Count) {
     this.tracker = new PitchTracker(sampleRate, pitchRange(timeline))
     this.follower = count ? new CountFollower(timeline, count, this.segmenter.unclear) : new Follower(timeline)
+    this.place = new Place(timeline, !!count)
   }
 
   /** A metronome click reaches the microphone at `time`, seconds on the tracker's clock: tell the segmenter first. */
@@ -45,6 +51,8 @@ export class PracticeSession {
         }
         const update = this.follower.noteStart(note)
         if (update) this.onFollow(update, note)
+        const { position, secondsPerQuarter, locked } = this.follower
+        if (this.place.note(note, { position: locked ? position : -1, secondsPerQuarter })) this.onPlace(this.place, note)
         this.onNote(note)
       }
     }
