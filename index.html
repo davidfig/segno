@@ -51,7 +51,7 @@
     <div id="controls">
       <button id="demo" type="button" hidden title="Dev only: play a synthetic bass take with known mistakes">Demo take</button>
       <button id="metronome-button" type="button" aria-controls="metronome" aria-expanded="false" title="A click on every beat, to practise with"><span class="pulse" aria-hidden="true"></span><span id="metronome-button-label">Metronome</span></button>
-      <button id="tuner-button" type="button" aria-controls="tuner" aria-expanded="false" title="See how in tune each note you play is">Tuner</button>
+      <button id="tuner-button" type="button" aria-controls="tuner" aria-expanded="false" title="See how in tune each note you play is, and which way it drifts while you hold it">Tuner</button>
       <button id="practice-button" type="button" aria-controls="practice" aria-expanded="false" title="Today's practice, step by step">Practice</button>
       <button id="listen" type="button">Listen</button>
       <button id="reset" type="button" hidden>Fit page</button>
@@ -99,7 +99,7 @@
         <span style="left: 0%">−50</span><span style="left: 25%">−25</span><span style="left: 50%">0</span><span style="left: 75%">+25</span><span style="left: 100%">+50</span>
       </div>
       <p id="tuner-says"></p>
-      <canvas id="tuner-trace" aria-hidden="true" title="The last few seconds: how the pitch moved"></canvas>
+      <canvas id="tuner-line" aria-hidden="true" title="Your pitch as you play: above the middle is sharp, below is flat"></canvas>
       <div id="tuner-strings" role="group" aria-label="Open strings" hidden></div>
       <div class="tuner-tone" role="group" aria-label="Reference tone">
         <span>Tone</span>

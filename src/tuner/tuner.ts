@@ -39,12 +39,26 @@ const STEADY = 3 // frames in a row that start a note
 const GLIDE = 0.5 // semitones between one frame and the next that still count as the same note
 const STAY = 0.6 // semitones from the named note before another is named
 const HOLD = 10 // frames (~210 ms) without the note that end it
+// with `holds`: a note keeps its name while the player drifts off it
+const SETTLED = 24 // readings (~0.5 s) after which a note is held, and its name is kept…
+const STAY_HELD = 0.9 // …as far as this from it, unless the pitch steps to another note…
+const SURE = 0.35 // …once it has been this near it (until then the name is a guess, and STAY holds)…
+const SURE_SETTLED = 0.45 // …or this near as it settled
+const STEP = 0.5 // semitones moved within…
+const STEP_READINGS = 10 // …this many readings (~210 ms); a drift or a waver is slower
+const BACK = 0.25 // semitones: a pitch this near the held note's last, soon after it, is that note again…
+const BACK_FRAMES = 70 // …within ~1.5 s: a crack or a break in the sound, or the note tongued again
 
 export class Tuner {
   /** A new reading, or null when the note stops. */
   onReading: (reading: Reading | null) => void = () => {}
   /** Hz of the A above middle C. */
   a4: number
+  /**
+   * A held note keeps its name while it drifts, so a note gone 70 cents sharp isn't called the next one, 30 flat. For
+   * players who hold notes; not for tuning a string, which is turned from one note to the next.
+   */
+  holds = false
   private readonly sampleRate: number
   private tracker: PitchTracker
   /** Input samples per tracker sample, and the average being gathered for the next. */
@@ -61,6 +75,17 @@ export class Tuner {
   private next: number[] = []
   private missed = 0
   private midi: number | null = null
+  /** Readings since the note began, its last few pitches, and frames heard in all. */
+  private age = 0
+  /** The pitch has been near enough to the name for the name to be sure. */
+  private sure = false
+  private near = false
+  /** The name the note drifted off, if it did: near it again, it is that note after all. */
+  private first: number | null = null
+  private trail: number[] = []
+  private frames = 0
+  /** The last note held long enough to settle: its name, where its pitch was last, and when. */
+  private held: { midi: number; pitch: number; frame: number } | null = null
 
   constructor(sampleRate: number, a4 = 440) {
     this.sampleRate = sampleRate
@@ -101,6 +126,7 @@ export class Tuner {
   }
 
   private frame({ frequency, confidence, rms }: Frame) {
+    this.frames++
     const pitch = frequency === null ? null : 69 + 12 * Math.log2(frequency / 440)
     const sounding = this.recent.length > 0
     if (pitch !== null && sounding && Math.abs(pitch - this.last) <= GLIDE && confidence >= KEEP_SURE && rms >= KEEP_LEVEL) {
@@ -127,8 +153,46 @@ export class Tuner {
 
     const heard = median(this.recent)
     const tuned = heard - 12 * Math.log2(this.a4 / 440)
-    if (this.midi === null || Math.abs(tuned - this.midi) > STAY) this.midi = Math.round(tuned)
+    this.midi = this.name(tuned)
     this.onReading({ midi: this.midi, cents: (tuned - this.midi) * 100, hz: 440 * 2 ** ((heard - 69) / 12) })
+  }
+
+  /** The note a pitch is, given the one named so far. */
+  private name(pitch: number): number {
+    if (this.midi === null) {
+      this.age = 0
+      this.sure = this.near = false
+      this.first = null
+      this.trail = []
+    }
+    let midi = this.midi ?? Math.round(pitch)
+    if (!this.holds) return Math.abs(pitch - midi) > STAY ? Math.round(pitch) : midi
+    const { held } = this
+    if (this.midi === null && held && this.frames - held.frame <= BACK_FRAMES && Math.abs(pitch - held.pitch) <= BACK) {
+      midi = held.midi
+      this.age = SETTLED + 1
+      this.sure = true
+    }
+    this.trail.push(pitch)
+    if (this.trail.length > STEP_READINGS) this.trail.shift()
+    // a step to another note (slurred, with no break between them), which then settles afresh
+    if (Math.abs(pitch - this.trail[0]) >= STEP) {
+      this.age = 0
+      this.sure = this.near = false
+      this.first = null
+    }
+    const was = midi
+    // (named afresh as it settles: a note scooped into, or caught half way through a slur, may have the wrong name)
+    if (this.age === SETTLED || Math.abs(pitch - midi) > (this.sure ? STAY_HELD : STAY)) midi = Math.round(pitch)
+    if (this.first !== null && Math.abs(pitch - this.first) <= SURE) midi = this.first
+    if (midi !== was) {
+      this.sure = this.near = false
+      if (this.age) this.first ??= was
+    }
+    if (Math.abs(pitch - midi) <= (this.age === SETTLED ? SURE_SETTLED : SURE)) this.near = true
+    if (++this.age > SETTLED && this.near) this.sure = true
+    if (this.sure) this.held = { midi, pitch, frame: this.frames }
+    return midi
   }
 
   /** A frame without the note. */

@@ -580,11 +580,11 @@ body {
   color: #20736f;
 }
 
-/* the last few seconds: cents against time, true across the middle */
-#tuner-trace {
+/* the pitch line (tuner/pitch-line.ts): the last few seconds, the note itself across the middle */
+#tuner-line {
   display: block;
   width: 100%;
-  height: 64px;
+  height: 170px;
   margin: 8px 0 0;
   border-radius: 6px;
   background: rgba(40, 36, 30, 0.04);
@@ -701,7 +701,7 @@ body {
   & .tuner-tone { order: 3; }
   & #tuner-note { font-size: 44px; }
   & #tuner-meter { height: 32px; margin: 6px 0 4px; }
-  & #tuner-trace { height: 44px; }
+  & #tuner-line { height: 120px; }
 }
 
 /* above or below the music: shallow, the note beside the meter */
@@ -711,7 +711,7 @@ body {
 
 #dock:not([data-dock="side"]) #tuner.pinned .dialog-body {
   display: grid;
-  grid-template: "choices choices" auto "note meter" auto "note scale" auto "other trace" auto "says trace" auto "strings strings" auto "tone tone" auto / 40% 1fr;
+  grid-template: "choices choices" auto "note meter" auto "note scale" auto "other line" auto "says line" auto "strings strings" auto "tone tone" auto / 40% 1fr;
   align-items: center;
   column-gap: 14px;
   padding-bottom: 10px;
@@ -724,7 +724,7 @@ body {
   & #tuner-meter { grid-area: meter; height: 30px; margin: 4px 0 2px; }
   & .tuner-scale { grid-area: scale; }
   & #tuner-says { grid-area: says; font-size: 14px; }
-  & #tuner-trace { grid-area: trace; height: 40px; margin: 4px 0 0; }
+  & #tuner-line { grid-area: line; height: 96px; margin: 4px 0 0; }
   & #tuner-strings { grid-area: strings; margin-top: 6px; }
   & .tuner-tone { grid-area: tone; margin-top: 6px; }
 }

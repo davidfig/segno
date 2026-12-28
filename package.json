@@ -18,6 +18,7 @@
     "practice:entry": "node --import ./tools/ts-hook.mjs tools/practice-entry.ts",
     "practice:suite": "node --import ./tools/ts-hook.mjs tools/practice-suite.ts",
     "tuner:check": "node --import ./tools/ts-hook.mjs tools/tuner-check.ts",
+    "line:check": "node --import ./tools/ts-hook.mjs tools/pitch-line-check.ts",
     "pdf:check": "node --import ./tools/ts-hook.mjs tools/pdf-check.ts",
     "deploy": "wrangler deploy"
   },

@@ -1,6 +1,6 @@
 /**
  * The tuner panel: the note being played, named as the chosen instrument reads it, a needle for how far it is from
- * true, and a trace of the last few seconds, so a player sees whether a note holds steady, drifts or settles late.
+ * true, and the pitch line (pitch-line.ts), which drifts above or below the note as the player goes sharp or flat.
  * String players get their open strings, each showing how far the string is from its note even when it is too far off
  * to be named as that note. A reference tone plays any note, to tune to by ear. Listens while the panel is open. It
  * says how far off a note is and doesn't grade it.
@@ -10,6 +10,7 @@ import { makeDialog, repeatOnHold } from '../ui/dialog'
 import type { SegnoSelect } from '../ui/select'
 import { sharedAudio } from '../metronome/metronome'
 import { INSTRUMENTS, instrumentById, instrumentFor, noteName } from './instruments'
+import { PitchLine } from './pitch-line'
 import { ReferenceTone } from './tone'
 import { Tuner, type Reading } from './tuner'
 
@@ -21,20 +22,8 @@ const A4_MIN = 400
 const A4_MAX = 480
 const STRING_REACH = 1.5 // semitones from an open string within which a note is that string being tuned
 const NEEDLE_EASE = 0.05 // seconds: how quickly the needle catches up with a reading, smooth but not slow
-const TRACE_SECONDS = 6
-const TRACE_BREAK = 0.15 // seconds without a reading that break the trace
-const INK = '#2a251f'
-const MUTED = '#6b6256'
-const TEAL = '#2f8f8a'
 
 const byId = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
-
-interface Point {
-  /** performance.now() seconds */
-  t: number
-  midi: number
-  cents: number
-}
 
 /**
  * `part` is the part on the stand: until the player chooses an instrument, the tuner names notes as that part does (a
@@ -51,7 +40,6 @@ export function tunerView(part: () => { semitones: number; name: string } | null
   const meter = byId('tuner-meter')
   const needle = byId('tuner-needle')
   const says = byId('tuner-says')
-  const trace = byId<HTMLCanvasElement>('tuner-trace')
   const strings = byId('tuner-strings')
   const toneNote = byId<HTMLOutputElement>('tuner-tone-note')
   const tonePlay = byId<HTMLButtonElement>('tuner-tone-play')
@@ -60,7 +48,6 @@ export function tunerView(part: () => { semitones: number; name: string } | null
   let tuner: Tuner | null = null
   let last: Reading | null = null
   let sounding = false
-  let history: Point[] = []
   let needleAt = 0
   let needleTo = 0
   let frame = 0
@@ -78,10 +65,14 @@ export function tunerView(part: () => { semitones: number; name: string } | null
   const instrument = () => instrumentById(instrumentSelect.value)
   /** A sounding MIDI number as the player reads it. */
   const written = (midi: number) => noteName(midi + instrument().semitones)
+  const line = new PitchLine(byId<HTMLCanvasElement>('tuner-line'), (midi) => `${written(midi).name}${written(midi).octave}`, IN_TUNE)
+  /** Whether held notes keep their name as they drift: not for tuning strings, nor when nobody has said what is playing. */
+  const holds = () => !instrument().strings && instrument().id !== 'concert'
   const hzOf = (midi: number) => a4 * 2 ** ((midi - 69) / 12)
 
   instrumentSelect.addEventListener('change', () => {
     localStorage.setItem(INSTRUMENT_KEY, instrumentSelect.value)
+    if (tuner) tuner.holds = holds()
     buildStrings()
     showTone()
     if (last) show(last)
@@ -211,7 +202,7 @@ export function tunerView(part: () => { semitones: number; name: string } | null
       return
     }
     sounding = true
-    history.push({ t: performance.now() / 1000, midi: reading.midi, cents: reading.cents })
+    line.add({ t: performance.now() / 1000, midi: reading.midi, cents: reading.cents })
     show(reading)
   }
 
@@ -226,7 +217,7 @@ export function tunerView(part: () => { semitones: number; name: string } | null
     showStrings()
   }
 
-  // --- drawn each frame while open: the needle eased toward the reading, and the trace
+  // --- drawn each frame while open: the needle eased toward the reading, and the pitch line
 
   function tick(ms: number) {
     const now = ms / 1000
@@ -234,57 +225,8 @@ export function tunerView(part: () => { semitones: number; name: string } | null
     frameAt = now
     needleAt += (needleTo - needleAt) * (1 - Math.exp(-dt / NEEDLE_EASE))
     needle.style.left = `${50 + needleAt}%`
-    drawTrace(now)
+    line.draw(now, sounding)
     frame = requestAnimationFrame(tick)
-  }
-
-  function drawTrace(now: number) {
-    const dpr = window.devicePixelRatio || 1
-    const w = Math.round(trace.clientWidth * dpr)
-    const h = Math.round(trace.clientHeight * dpr)
-    if (!w || !h) return
-    if (trace.width !== w || trace.height !== h) Object.assign(trace, { width: w, height: h })
-    const g = trace.getContext('2d')!
-    g.clearRect(0, 0, w, h)
-    const pad = 3 * dpr
-    const x = (t: number) => w - ((now - t) / TRACE_SECONDS) * w
-    const y = (cents: number) => h / 2 - (Math.max(-50, Math.min(50, cents)) / 50) * (h / 2 - pad)
-    // the in-tune band and true
-    g.fillStyle = 'rgba(47, 143, 138, 0.14)'
-    g.fillRect(0, y(IN_TUNE), w, y(-IN_TUNE) - y(IN_TUNE))
-    g.fillStyle = 'rgba(40, 36, 30, 0.25)'
-    g.fillRect(0, Math.round(h / 2) - dpr / 2, w, dpr)
-
-    while (history.length && history[0].t < now - TRACE_SECONDS) history.shift()
-    g.lineWidth = 2 * dpr
-    g.lineJoin = g.lineCap = 'round'
-    g.font = `${10 * dpr}px system-ui, sans-serif`
-    g.textBaseline = 'top'
-    let from = 0
-    for (let i = 1; i <= history.length; i++) {
-      const p = history[i]
-      const q = history[i - 1]
-      if (i < history.length && p.midi === q.midi && p.t - q.t < TRACE_BREAK) continue
-      // one run of a note, history[from] to history[i - 1]
-      const run = history.slice(from, i)
-      // teal where it was in tune, a stroke for each stretch of one colour
-      for (let a = 0; a < run.length; ) {
-        const inTune = Math.abs(run[a].cents) <= IN_TUNE
-        let b = a + 1
-        while (b < run.length && Math.abs(run[b].cents) <= IN_TUNE === inTune) b++
-        g.strokeStyle = inTune ? TEAL : INK
-        g.beginPath()
-        g.moveTo(x(run[Math.max(0, a - 1)].t), y(run[Math.max(0, a - 1)].cents))
-        for (let k = a; k < b; k++) g.lineTo(x(run[k].t), y(run[k].cents))
-        if (run.length === 1) g.lineTo(x(run[0].t) + dpr, y(run[0].cents))
-        g.stroke()
-        a = b
-      }
-      const n = written(run[0].midi)
-      g.fillStyle = MUTED
-      g.fillText(`${n.name}${n.octave}`, Math.max(0, x(run[0].t)) + 2 * dpr, pad)
-      from = i
-    }
   }
 
   /** Set to the part on the stand, unless the player has chosen an instrument. */
@@ -294,6 +236,7 @@ export function tunerView(part: () => { semitones: number; name: string } | null
     const id = instrumentFor(on.semitones, on.name).id
     if (id === instrumentSelect.value) return
     instrumentSelect.value = id
+    if (tuner) tuner.holds = holds()
     buildStrings()
     if (last) show(last)
   }
@@ -304,7 +247,7 @@ export function tunerView(part: () => { semitones: number; name: string } | null
     matchPart()
     dialog.open()
     button.setAttribute('aria-expanded', 'true')
-    history = []
+    line.clear()
     clear('Starting…')
     cancelAnimationFrame(frame)
     frameAt = 0
@@ -312,6 +255,7 @@ export function tunerView(part: () => { semitones: number; name: string } | null
     try {
       await capture.start(source, (sampleRate) => {
         const t = (tuner = new Tuner(sampleRate, a4))
+        t.holds = holds()
         t.onReading = heard
         return (samples) => t.push(samples)
       }, Infinity, sharedAudio())

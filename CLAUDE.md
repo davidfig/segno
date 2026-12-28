@@ -38,6 +38,8 @@ Commands: `pnpm dev` (port 5240) · `pnpm typecheck` · `pnpm build` · `pnpm pr
   counts in that folder's README still hold.
 - `tuner:check` — synthetic tones a known number of cents off, through `src/tuner`; run it after any change there or in
   `yin.ts` or `pitch-tracker.ts`.
+- `line:check` — the pitch line on held notes that drift, waver, crack and break, open and muted: the note keeps its name
+  and the line goes the way the player went. Run it with `tuner:check` after any change under `src/tuner/`.
 - `practice:listen <recording> [fromBar toBar]` — a real recording (WAV, or a phone's m4a via afconvert/ffmpeg)
   through the same pipeline; reports what it heard, where it followed, and the review. No answer key.
 
@@ -163,7 +165,7 @@ Scan → user's own ai → MusicXML ──────────────�
 - `src/tuner/` — the tuner (Tuner button): the note being played, named as the chosen instrument reads it, and how many
   cents flat or sharp. `tuner.ts` (DOM-free) steadies the practice partner's pitch tracker, and reads notes above
   ~600 Hz again at the full input rate; `instruments.ts` has each instrument's transposition (written minus sounding
-  semitones); `tuner-view.ts` is the panel (set to the part on the stand until the player picks an instrument). It and Listen can both run: `capture.ts` opens the microphone once and shares it. In dev, `segno.tuner.open((ctx) => node)` tunes any AudioNode.
+  semitones); `tuner-view.ts` is the panel, with the pitch line (`pitch-line.ts`: the last 8 seconds, above the middle when sharp, below when flat). For anyone but string players a held note keeps its name as it drifts (`Tuner.holds`), up to 90 cents: a C gone 70 sharp isn't a C♯ 30 flat (set to the part on the stand until the player picks an instrument). It and Listen can both run: `capture.ts` opens the microphone once and shares it. In dev, `segno.tuner.open((ctx) => node)` tunes any AudioNode.
 - `src/guide/` — guided practice. `programme.ts` (DOM-free): a programme's blocks and steps for a given day (week,
   practice day, what's been played); the first is the trumpet comeback from David's vault note "Trumpet Comeback -
   Daily Routine and Leveled Pieces". Steps point at a public-library version id (`v-…`) or words from a My library
