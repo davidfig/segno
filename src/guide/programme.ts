@@ -24,7 +24,7 @@ export interface Step {
   how: string
   mode: StepMode
   target?: Target
-  /** ♩ per minute. */
+  /** ♩ per minute, for music that prints no tempo; otherwise the printed one is used. */
   tempo?: number
   /** For a timer step, and as the step's rough length. */
   minutes?: number

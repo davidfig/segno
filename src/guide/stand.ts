@@ -17,6 +17,8 @@ export interface TakeResult {
   passes: { firstBar: number; lastBar: number }[]
   summary: string
   places: { bar: number; items: string[] }[]
+  /** Notes too short or unclear to measure the pitch of: without a mark, but not known to be in tune. */
+  unmeasured: number
   endedBy: 'end' | 'stop'
   at: number
   /** When the last note stopped sounding (Date.now), a little before the take ended: rest counts from here. */

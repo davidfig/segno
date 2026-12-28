@@ -73,6 +73,8 @@ export interface Review {
   /** What to draw: the latest attempt's findings, and faintly, what only earlier attempts had. */
   marks: Mark[]
   places: Place[]
+  /** Notes in the right place whose pitch was too unclear to measure: they carry no intonation mark, in tune or not. */
+  unmeasured: number
   summary: string
 }
 
@@ -172,6 +174,13 @@ export function review(timeline: ScoreEvent[], notes: PlayedNote[], passes: Pass
     }
   })
 
+  let unmeasured = 0
+  for (const [event, list] of attempts) {
+    const { played, findings } = list[list.length - 1]
+    if (!played || timeline[event].midi.length > 1 || findings.some((f) => f.kind === 'wrong')) continue
+    if (!played.exact || played.end - played.start < THRESHOLDS.pitchMinSeconds) unmeasured++
+  }
+
   const marks: Mark[] = []
   const byBar = new Map<number, Place>()
   for (const [event, list] of [...attempts].sort((a, b) => a[0] - b[0])) {
@@ -198,6 +207,7 @@ export function review(timeline: ScoreEvent[], notes: PlayedNote[], passes: Pass
     attempts,
     marks,
     places: [...byBar.values()],
+    unmeasured,
     summary: summarise(summaryPasses),
   }
 }

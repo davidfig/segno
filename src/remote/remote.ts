@@ -138,6 +138,7 @@ export function remoteControl(deps: RemoteDeps) {
       bars_played: t.passes.map((p) => `${p.firstBar}-${p.lastBar}`),
       summary: t.summary,
       bars_to_look_at: t.places,
+      notes_too_unclear_to_measure: t.unmeasured,
       ended_by: t.endedBy === 'end' ? 'played to the end' : 'stopped',
     }
 
@@ -148,6 +149,7 @@ export function remoteControl(deps: RemoteDeps) {
         return {
           score: s.score && { ...s.score, bars: s.score.bars ? `${s.score.bars[0]}-${s.score.bars[1]}` : undefined },
           tempo: s.tempo,
+          printed_tempo: stand.markedTempo(),
           listening: s.listening,
           metronome: s.metronome,
           message_on_screen: coach.text,
@@ -161,7 +163,7 @@ export function remoteControl(deps: RemoteDeps) {
       case 'open_score': {
         const bars = typeof args.bars === 'string' ? (args.bars.split('-').map(Number) as [number, number]) : undefined
         const opened = await stand.open({ score: String(args.score), section: typeof args.section === 'number' ? args.section : undefined, bars })
-        return { opened: opened.title, sections: opened.sections, tempo: stand.tempo() }
+        return { opened: opened.title, sections: opened.sections, tempo: stand.tempo(), printed_tempo: stand.markedTempo() }
       }
       case 'add_score': {
         const xml = String(args.musicxml ?? '')

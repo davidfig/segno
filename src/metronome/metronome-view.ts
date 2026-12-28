@@ -273,6 +273,12 @@ export function metronomeView(startBar: () => number) {
       placeStart()
       setBpm(clampBpm(bpm))
     },
+    /** The tempo the score prints where the metronome would start, or null if it prints none. */
+    markedTempo(): number | null {
+      placeStart()
+      const marked = metronome.markedBpmAt(metronome.bar)
+      return marked === null ? null : Math.round(marked)
+    },
     /** What Listen does with the metronome. */
     get listenMode(): ListenMode {
       const v = listenSelect.value

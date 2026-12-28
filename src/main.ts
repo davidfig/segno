@@ -13,7 +13,7 @@ import { Listener } from './practice/listener'
 import { tunerView } from './tuner/tuner-view'
 import { sharedAudio } from './metronome/metronome'
 import { metronomeView } from './metronome/metronome-view'
-import type { FindingKind, Review } from './practice/review'
+import { THRESHOLDS, type FindingKind, type Review } from './practice/review'
 import type { ScoreEvent } from './practice/score'
 import type { PracticeSession } from './practice/session'
 import { takeOver } from './practice/take-end'
@@ -534,6 +534,7 @@ function takeResult(session: PracticeSession, r: Review, endedBy: 'end' | 'stop'
     passes: r.passes.map((p) => ({ firstBar: p.firstBar, lastBar: p.lastBar })),
     summary: r.summary,
     places: r.places.map((p) => ({ bar: p.bar, items: p.items.map((i) => (i.of > 1 ? `${i.text} (${i.times} of ${i.of} times)` : i.text)) })),
+    unmeasured: r.unmeasured,
     endedBy,
     at: Date.now(),
     playedUntil: Date.now() - (lastNote ? Math.max(0, session.now - lastNote.end) * 1000 : 0),
@@ -581,6 +582,10 @@ function openReview(show = true) {
   reviewSummary.textContent = review.places.length
     ? `${review.summary}. ${review.places.length} ${review.places.length === 1 ? 'bar' : 'bars'} to look at.`
     : `${review.summary}. Nothing stood out.`
+  // a note without a mark isn't a note in tune
+  const { unmeasured } = review
+  if (review.passes.length) reviewSummary.textContent += ` Pitch is marked from ${THRESHOLDS.cents} cents off.`
+  if (unmeasured) reviewSummary.textContent += ` ${unmeasured === 1 ? '1 note was' : `${unmeasured} notes were`} too short or unclear to measure.`
   reviewPlaces.replaceChildren(
     ...review.places.map((place) => {
       const li = document.createElement('li')
@@ -1156,9 +1161,7 @@ const stand: Stand = {
     return Math.round(m.bpmAt(m.bar))
   },
   markedTempo() {
-    const m = metronomeUi.metronome
-    const marked = m.markedBpmAt(m.bar)
-    return marked === null ? null : Math.round(marked)
+    return metronomeUi.markedTempo()
   },
   async listen({ countIn, clicks }) {
     if (practice || listener.listening) stopListening(false)

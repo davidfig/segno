@@ -4,7 +4,7 @@
  * starts where the bar numbers start again (`section-breaks.ts`).
  *
  * What was in force before the first bar kept (divisions, key, time signature, clef, transposition, staves) is
- * carried into it, so the excerpt reads the same as it did in place.
+ * carried into it, so the excerpt reads the same as it did in place. So is its section's tempo mark.
  */
 
 export interface Excerpt {
@@ -76,6 +76,9 @@ export function excerpt(musicxml: string, e: Excerpt): string {
     const carried = attributesBefore(measures.slice(0, from + 1))
     const kept = measures.slice(from, to + 1)
     kept[0] = withAttributes(kept[0].replace(/<print\b[^>]*\/>/g, '').replace(/<print\b[^>]*>[\s\S]*?<\/print>/g, ''), carried)
+    // (a section that prints no tempo doesn't take the one before's)
+    const section = sections.filter((s) => s.first <= from).pop()?.first ?? 0
+    kept[0] = withTempo(kept[0], measures.slice(section, from))
     // the last bar ends the piece
     const end = kept.length - 1
     if (!/<barline\b[^>]*location="right"/.test(kept[end])) {
@@ -102,6 +105,23 @@ function attributesBefore(measures: string[]): Map<string, string> {
     }
   }
   return latest
+}
+
+/** Print the last tempo marked in the bars `before` at the head of a bar that doesn't start with one of its own. */
+function withTempo(measure: string, before: string[]): string {
+  const TEMPO = /<metronome\b|<sound\b[^>]*\btempo=/
+  const head = measure.slice(0, measure.search(/<note\b/) >>> 0)
+  if (TEMPO.test(head)) return measure
+  const marks = before.flatMap((m) => m.match(/<direction\b[^>]*>[\s\S]*?<\/direction>|<sound\b[^>]*\btempo=[^>]*\/>/g) ?? []).filter((d) => TEMPO.test(d))
+  const last = marks.pop()
+  if (!last) return measure
+  const metronome = /<metronome\b[^>]*>[\s\S]*?<\/metronome>/.exec(last)?.[0]
+  const tempo = /<sound\b[^>]*\btempo="([^"]*)"/.exec(last)?.[1]
+  const sound = tempo ? `<sound tempo="${tempo}"/>` : ''
+  const mark = metronome ? `<direction placement="above"><direction-type>${metronome}</direction-type>${sound}</direction>` : sound
+  const at = head.lastIndexOf('</attributes>')
+  if (at >= 0) return measure.slice(0, at + 13) + mark + measure.slice(at + 13)
+  return measure.replace(/(<measure\b[^>]*>)/, `$1${mark}`)
 }
 
 /** Put the carried attributes into the bar's first <attributes>, where the bar doesn't set them itself. */

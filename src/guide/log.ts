@@ -23,6 +23,8 @@ export interface StepRecord {
   outcome: Outcome
   tempoSet?: number
   tempoKept?: number
+  /** Notes whose pitch couldn't be measured. */
+  unmeasured?: number
   /** How long the take or step lasted, and how much of it was sound. */
   seconds?: number
   voicedSeconds?: number

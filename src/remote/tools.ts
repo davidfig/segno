@@ -148,7 +148,7 @@ export const TOOLS: ToolDef[] = [
   {
     name: 'get_today',
     description:
-      "Today's plan from the practice programme: the week, the blocks (A warm-up, B rhythm and reading, C technique and music), each step with what it opens, its tempo and whether it is done today, and the morning lip check-in.",
+      "Today's plan from the practice programme: the week, the blocks (A warm-up, B rhythm and reading, C technique and music), each step with what it opens, the tempo to use if the music prints none (otherwise use the printed one) and whether it is done today, and the morning lip check-in.",
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
   },
   {
@@ -198,7 +198,7 @@ export const INSTRUCTIONS = `This connects you to Segno, a music stand app open 
 
 How to coach with it:
 - Start with get_state and get_today. If the lip check-in isn't done, ask it with show_message (Fresh / A bit tired / Sore).
-- For each step: open_score (with section or bars), set_tempo, then listen with a short message saying what to think about. Then wait_for_take, and keep calling it while it says still playing.
+- For each step: open_score (with section or bars), set_tempo (its printed_tempo, unless you have a reason for another), then listen with a short message saying what to think about. Then wait_for_take, and keep calling it while it says still playing.
 - Segno describes, it doesn't grade: say what happened ("through without stopping at about 58", "bar 7 came in late") and offer the next step. Never score the player.
 - Brass players need rest: after each take, rest about as long as they played (the take's seconds), with rest.
 - If the player taps I'm tired, or the review shows the tone getting unsteady, end the block.

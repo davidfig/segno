@@ -1659,11 +1659,6 @@ segno-select[hidden] {
   color: #2f8f8a;
 }
 
-#practice .tempo {
-  color: #8f877b;
-  font-variant-numeric: tabular-nums;
-}
-
 #practice footer {
   display: flex;
   gap: 8px;

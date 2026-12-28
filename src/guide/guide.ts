@@ -31,6 +31,7 @@ export async function logTake(take: TakeResult, outcome: Outcome = 'done'): Prom
     voicedSeconds: Math.round(take.voicedSeconds),
     summary: take.summary,
     places: take.places.map((p) => p.bar),
+    unmeasured: take.unmeasured,
     at: take.at,
   })
 }
@@ -149,7 +150,6 @@ export function guideView(stand: Stand, coach: Coach, openSettings: () => void) 
         const done = t.done.has(`${b.id}:${s.id}`)
         if (!done) left++
         const row = el('li', done ? 'done' : '', s.title)
-        if (s.tempo) row.append(el('span', 'tempo', `♩ ${s.tempo}`))
         steps.append(row)
       }
       const start = el('button', b === next ? 'primary' : '', running === b.id ? 'Running' : left === 0 ? 'Again' : left < b.steps.length ? 'Continue' : 'Start')
@@ -234,6 +234,7 @@ export function guideView(stand: Stand, coach: Coach, openSettings: () => void) 
       if (stopped()) return
     }
     running = id
+    let goOn: BlockId | null = null
     setOpen(false)
     try {
       const lips = await askLips()
@@ -272,12 +273,16 @@ export function guideView(stand: Stand, coach: Coach, openSettings: () => void) 
           ended === 'tired'
             ? 'Good call. Take the horn away and let the lips flap. Tomorrow will tell how today went.'
             : nextBlock
-              ? `Next: Block ${nextBlock.id}, ${nextBlock.title.toLowerCase()}, any time after ${later}.`
+              ? `Next: Block ${nextBlock.id}, ${nextBlock.title.toLowerCase()}${ended === 'done' ? `. Go on now, or come back after ${later} with rested lips.` : `, any time after ${later}.`}`
               : 'That was the last block today. Lips flap, horn away.',
-        buttons: [{ label: 'Close', value: 'close', primary: true }],
+        buttons:
+          nextBlock && ended === 'done'
+            ? [{ label: `Continue on to ${nextBlock.id}`, value: 'next', primary: true }, { label: 'Close', value: 'close' }]
+            : [{ label: 'Close', value: 'close', primary: true }],
         toggle: reviewSwitch,
       })
-      if (over !== null) coach.hide()
+      if (over === 'next' && nextBlock) goOn = nextBlock.id
+      else if (over !== null) coach.hide()
     } finally {
       if (!stopped()) {
         ownTakes()
@@ -285,6 +290,11 @@ export function guideView(stand: Stand, coach: Coach, openSettings: () => void) 
       }
       if (dialog.isOpen) render().catch(console.error)
     }
+    if (!goOn || stopped()) return
+    // one already played today is played again
+    const t = await today()
+    const next = t.blocks.find((b) => b.id === goOn)!
+    if (!stopped()) await runBlock(goOn, next.steps.every((s) => t.done.has(`${goOn}:${s.id}`)))
   }
 
   async function logStep(block: BlockId, step: Step, outcome: Outcome, seconds?: number) {
@@ -361,8 +371,11 @@ export function guideView(stand: Stand, coach: Coach, openSettings: () => void) 
       }
     }
     if (stopped()) return 'closed'
-    stand.setTempo(tempo)
-    /** The step's tempo, and the one printed on the music when that is another: the metronome goes by the step's. */
+    // the music's own tempo; the programme's only where none is printed
+    stand.setTempo(stand.markedTempo() ?? tempo)
+    tempo = stand.tempo()
+    const slower = () => Math.min(tempo, Math.max(40, tempo - 6))
+    /** The tempo, and the one printed on the music when that is another (after Slower). */
     const tempoLine = () => {
       const printed = stand.markedTempo()
       if (printed === null || printed === tempo) return `♩ = ${tempo}`
@@ -441,12 +454,12 @@ export function guideView(stand: Stand, coach: Coach, openSettings: () => void) 
       const after = await ask({
         kicker,
         title: step.title,
-        text: `${take.summary}. ${places}`,
+        text: `${take.summary}. ${places}${take.unmeasured ? ` Pitch not measured on ${take.unmeasured} ${take.unmeasured === 1 ? 'note' : 'notes'} (too short or unclear).` : ''}`,
         detail: `${kept} · ${Math.round(take.seconds)} s${take.voicedSeconds ? ' · rest is counting' : ''}`,
         buttons: [
           { label: 'Next', value: 'next', primary: true },
           { label: 'Again', value: 'again' },
-          { label: `Slower (♩ ${Math.max(40, tempo - 6)})`, value: 'slower' },
+          { label: `Slower (♩ ${slower()})`, value: 'slower' },
           TIRED,
         ],
         toggle: reviewSwitch,
@@ -455,7 +468,7 @@ export function guideView(stand: Stand, coach: Coach, openSettings: () => void) 
       if (after === 'tired') return 'tired'
       if (after === 'again') continue
       if (after === 'slower') {
-        tempo = Math.max(40, tempo - 6)
+        tempo = slower()
         stand.setTempo(tempo)
         continue
       }
@@ -512,7 +525,7 @@ export function guideView(stand: Stand, coach: Coach, openSettings: () => void) 
             score: s.target?.score,
             section: s.target?.section,
             bars: s.target?.bars ? `${s.target.bars[0]}-${s.target.bars[1]}` : undefined,
-            tempo: s.tempo,
+            tempo_if_none_printed: s.tempo,
             minutes: s.minutes,
             done: t.done.has(`${b.id}:${s.id}`),
           })),
