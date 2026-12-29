@@ -12,10 +12,23 @@
  * A tied note is one sound: its continuation is folded into the note it is tied from. Notes that start together (a
  * double stop, a chord) are one event.
  *
+ * A bar with only x noteheads in it is an air bar: the player blows it (or fingers it) without a sound. It has no
+ * events, since there is nothing to hear, but the next event says how long the air goes on (`air`). An x among other
+ * notes is a note like them, a muffled one.
+ *
  * Pitches are what the instrument sounds, since that's what the microphone hears: a part for a transposing
  * instrument (B♭ trumpet, horn in F, clarinet in A) carries its transposition in Verovio's staffDef (`trans.semi`),
  * and each note is moved by it. `transpose` keeps the offset so a note can be named as the player reads it.
  */
+
+/** A bar of air alone. */
+export interface AirBar {
+  measureId: string
+  /** Counted as events count them. */
+  bar: number
+  /** Quarters from its start to the event it comes before. */
+  before: number
+}
 
 export interface ScoreEvent {
   index: number
@@ -33,6 +46,8 @@ export interface ScoreEvent {
   /** Id of the measure the event is in, and its number counting every bar from 1 (as the status line does). */
   measureId: string
   bar: number
+  /** The air bars since the event before, in order: blown, not heard. */
+  air?: AirBar[]
 }
 
 /** The parts of Verovio's toolkit this needs, so it runs in Node too. */
@@ -102,6 +117,23 @@ export function readTimeline(tk: TimelineSource, mei: string): ScoreEvent[] {
   const barOf = new Map<string, number>()
   for (const m of mei.matchAll(/<measure\b[^>]*xml:id="([^"]+)"/g)) barOf.set(m[1], barOf.size + 1)
 
+  // bars of x noteheads alone (unless that is all the music there is)
+  const airBars = new Set<string>()
+  const silent = new Set<string>()
+  let sounds = false
+  for (const m of mei.matchAll(/<measure\b[^>]*xml:id="([^"]+)"[^>]*>([\s\S]*?)<\/measure>/g)) {
+    const notes = m[2].match(/<note\b[^>]*>/g) ?? []
+    if (!notes.length) continue
+    if (!notes.every((n) => /\shead\.shape="x"/.test(n))) {
+      sounds = true
+      continue
+    }
+    airBars.add(m[1])
+    for (const n of notes) silent.add(/xml:id="([^"]+)"/.exec(n)?.[1] ?? '')
+  }
+  if (!sounds) airBars.clear(), silent.clear()
+  let air: { measureId: string; q: number }[] = []
+
   const timemap = tk.renderToTimemap({ includeMeasures: true })
   const events: ScoreEvent[] = []
   const byRoot = new Map<string, ScoreEvent>()
@@ -118,11 +150,13 @@ export function readTimeline(tk: TimelineSource, mei: string): ScoreEvent[] {
   for (const [i, entry] of timemap.entries()) {
     if (entry.measureOn) measureId = entry.measureOn
     const q = quarter[i]
+    if (entry.measureOn && airBars.has(measureId)) air.push({ measureId, q })
     const ids: string[] = []
     const midi: number[] = []
     let dur = 0
     let transpose = 0
     for (const id of entry.on ?? []) {
+      if (silent.has(id)) continue
       const pitch = pitchOf.get(id)
       const quarters = Math.max(0, (endOf.get(id) ?? q) - q)
       const root = rootOf(id)
@@ -133,7 +167,8 @@ export function readTimeline(tk: TimelineSource, mei: string): ScoreEvent[] {
           from.dur = Math.max(from.dur, q - from.q + quarters)
           byRoot.set(id, from)
         }
-        continue
+        // (tied on from a bar of air: it sounds from here)
+        if (from || !silent.has(root)) continue
       }
       if (pitch === undefined || pitch <= 0) continue
       ids.push(id)
@@ -153,6 +188,8 @@ export function readTimeline(tk: TimelineSource, mei: string): ScoreEvent[] {
       measureId,
       bar: barOf.get(measureId) ?? 0,
     }
+    if (air.length) event.air = air.map((a) => ({ measureId: a.measureId, bar: barOf.get(a.measureId) ?? 0, before: q - a.q }))
+    air = []
     events.push(event)
     for (const id of ids) byRoot.set(id, event)
   }

@@ -28,6 +28,9 @@ Commands: `pnpm dev` (port 5240) · `pnpm typecheck` · `pnpm build` · `pnpm pr
   cracked, muted, skips, repeats, goes back and pauses, from a count-in and by pitch. `SHOW=follower` judges the followers'
   own guess (what the stand showed before `place.ts`; it fails). About a minute on 24 cores. Run it after any change to
   `place.ts`, the followers or `segmenter.ts`.
+- `practice:air <folder of .musicxml>` — bars of air (below), blown silently, hard, with the lips catching, rushed and
+  dragged, then played with soft attacks or softly: the box waits, and is right from the first notes back. It needs scores
+  that have them; `SEEDS=` picks others. Run it after any change to `air.ts`, the followers, `place.ts` or `segmenter.ts`.
 - `practice:check [fromBar toBar jumpAfter jumpTo [seed [secondsPerQuarter]]]` — a synthetic take with planted
   mistakes, held against what was put in. `ROUGH=all` (or `ROUGH=echo,detune,…`) makes it sound more like real playing
   (see `Roughness` in `synth.ts`); `LEAVE=567,601` also leaves out those events, `WRONG=571,590` plays them wrong;
@@ -131,7 +134,11 @@ Scan → user's own ai → MusicXML ──────────────�
   ctrl/⌘ + wheel zooms about the pointer and pans freely; the Fit page button (or Escape) fits the spread again.
 - `src/practice/` — the practice partner, DOM-free except `capture.ts`, `listener.ts` and `capture-worklet.ts`:
   - `score.ts` — the timeline: Verovio's timemap as `ScoreEvent`s (onsets in page order, repeats not played out, ties folded in, double stops
-    as one event, bar numbers).
+    as one event, bar numbers). A bar whose notes all have x heads is a bar of air (blown, not played: the Flex in the
+    *Comeback Warm-up*): it has no events, and the next event carries it (`ScoreEvent.air`). A score that is all x is played.
+  - `air.ts` — the wait through bars of air: hiss, valves and faint notes there are held back from the followers, and
+    handed over after all if one swells to a real note or a few in a row turn out to be the music after the air. The
+    followers let the air take as long as it takes. The stand shows it as a pale box over the bars of air.
   - `capture-worklet.ts` → `capture.ts` (shared with the tuner) → `listener.ts` — mic (echo cancellation, noise suppression, auto gain all off) or any
     AudioNode, downsampled to ~24 kHz → `session.ts`, which runs `pitch-tracker.ts` (YIN, `yin.ts`, ported from
     music-companion) → `segmenter.ts` (frames → played notes) → `follower.ts` (live position, passes) and, on Stop,

@@ -14,6 +14,7 @@
  * The count says where the music starts, and the first note heard says when: a player who comes in late starts from the
  * first event all the same, with the metronome or without, unless something without a pitch was heard as it was due.
  */
+import { beforeAir, overAir } from './air'
 import { eventPitchClasses, type FollowUpdate, type Pass } from './follower'
 import type { ScoreEvent } from './score'
 import type { PlayedNote, Unclear } from './segmenter'
@@ -45,6 +46,8 @@ const LATE_MOST = 1.3 // …and at most: a stumble or a breath can last as long 
 const EARLY = 3 // per share of the gap that is missing
 const TIME_SLACK = 0.1
 const AFTER_REST = 0.4 // what lateness costs after a rest of two quarters or more, or at the start: entries aren't exact
+const LATE_AIR = 0.3 // …and at most after bars of air, metronome or not: nobody blows for just as long as is written…
+const EARLY_AIR = 1.5 // …and what coming early costs then
 const LATE_IN = 0.15 // …and at most for the first note, under MISSED_LEAST: however late it is, it's the first note
 const REST = 2
 const BAR_SLACK = 0.05 // quarters: the bar map sums the file's durations, which can drift some thousandths from Verovio's onsets
@@ -162,6 +165,7 @@ export class CountFollower {
       keep({ ...way, cost: way.cost + (past ? EXTRA_AFTER : again ? EXTRA_SAME : EXTRA) })
       let missed = 0
       for (let k = way.event + 1; k < this.timeline.length && k <= way.event + REACH; k++) {
+        if (way.pair && beforeAir(this.timeline, way.event, k, (note.start - way.time) / way.spq)) break
         const { cost, spq } = this.gap(way, k, note.start, clicking)
         keep({
           cost: way.cost + missed + cost + this.pitch(note, k),
@@ -204,6 +208,7 @@ export class CountFollower {
     const dq = this.due[k] - (start ? 0 : this.due[way.event])
     const dt = time - way.time
     const off = dt / way.spq - dq // quarters late
+    const air = !start && overAir(this.timeline, way.event, k)
     let cost: number
     if (off >= 0) {
       const before = this.timeline[k - 1]
@@ -211,14 +216,14 @@ export class CountFollower {
       const free = !before || e.q - (before.q + before.dur) >= REST || k === this.timeline.length - 1
       const late = (LATE * Math.max(0, off - TIME_SLACK)) / Math.sqrt(Math.max(1, dq))
       // with the metronome heard, time passes: beats left out are beats gone, not a pause
-      cost = start ? Math.min(LATE_IN, late * AFTER_REST) : clicking ? late : Math.min(LATE_MOST, late) * (free ? AFTER_REST : 1)
+      cost = start ? Math.min(LATE_IN, late * AFTER_REST) : air ? Math.min(LATE_AIR, late * AFTER_REST) : clicking ? late : Math.min(LATE_MOST, late) * (free ? AFTER_REST : 1)
     } else if (dq < 1e-6 || start) {
       cost = Math.min(LATE_MOST, LATE * Math.max(0, -off - TIME_SLACK))
     } else {
-      cost = EARLY * Math.max(0, -off / dq - TIME_SLACK)
+      cost = (air ? EARLY_AIR : EARLY) * Math.max(0, -off / dq - TIME_SLACK)
     }
     let spq = way.spq
-    if (!start && dq > 0) {
+    if (!start && dq > 0 && !air) {
       const heard = dt / dq
       // a gap near the beat says how fast it is going; one far off it is a stumble, not a tempo
       if (heard > spq * 0.7 && heard < spq * 1.4) spq += TEMPO_EASE * Math.min(1, dq) * (heard - spq)
@@ -230,6 +235,9 @@ export class CountFollower {
 
   /** What it costs to pass over event `k`: less when something without a pitch was sounding as it was due. */
   private missing(way: Way, k: number): number {
+    const whole = Math.max(MISSED_LEAST, MISSED * Math.min(1, this.timeline[k].dur))
+    // after bars of air, the sound may be the air going on
+    if (way.pair && overAir(this.timeline, way.event, k)) return whole
     const due = way.time + (this.due[k] - (way.pair ? this.due[way.event] : 0)) * way.spq
     // the first stretch that ends late enough (they are in order)
     let lo = 0
@@ -248,7 +256,7 @@ export class CountFollower {
       if (lasted > 0.05) heard = true
     }
     if (heard) return MISSED_UNCLEAR
-    return Math.max(MISSED_LEAST, MISSED * Math.min(1, this.timeline[k].dur))
+    return whole
   }
 
   private pitch(note: PlayedNote, k: number): number {

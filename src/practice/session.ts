@@ -2,6 +2,7 @@
  * One take, from samples to a review: pitch tracker → segmenter → follower live, and the review when it stops. No
  * DOM, so the browser (listener.ts) and the Node check (tools/practice-check.ts) run exactly the same pipeline.
  */
+import { Air } from './air'
 import { CountFollower, type Count } from './count-follower'
 import { Follower, type FollowUpdate } from './follower'
 import { PitchTracker, type Frame } from './pitch-tracker'
@@ -17,6 +18,9 @@ export class PracticeSession {
   /** What the stand shows of where the player is: the place, and how sure it is. */
   readonly place: Place
   readonly notes: PlayedNote[] = []
+  /** Sounds in the bars of air, which aren't notes unless they turn out to be, by id. */
+  private blown = new Map<number, { note: PlayedNote; ended: boolean }>()
+  private air: Air
   /** The player's position moved. */
   onFollow: (update: FollowUpdate, note: PlayedNote) => void = () => {}
   /** The place shown, or how sure it is, changed with this note. */
@@ -33,6 +37,7 @@ export class PracticeSession {
     this.tracker = new PitchTracker(sampleRate, pitchRange(timeline))
     this.follower = count ? new CountFollower(timeline, count, this.segmenter.unclear) : new Follower(timeline)
     this.place = new Place(timeline, !!count)
+    this.air = new Air(timeline)
   }
 
   /** A metronome click reaches the microphone at `time`, seconds on the tracker's clock: tell the segmenter first. */
@@ -46,16 +51,63 @@ export class PracticeSession {
       this.onFrame(frame)
       for (const { type, note } of this.segmenter.push(frame)) {
         if (type === 'end') {
-          this.notes.push(note)
+          this.end(note)
           continue
         }
-        const update = this.follower.noteStart(note)
-        if (update) this.onFollow(update, note)
-        const { position, secondsPerQuarter, locked } = this.follower
-        if (this.place.note(note, { position: locked ? position : -1, secondsPerQuarter })) this.onPlace(this.place, note)
-        this.onNote(note)
+        if (this.air.covers(note, this.lastPlaced(note))) {
+          this.blown.set(note.id, { note, ended: false })
+          continue
+        }
+        this.hear(note)
       }
+      // one that was held for being faint may have swelled to a note
+      const playing = this.blown.size ? this.segmenter.playing : null
+      if (playing && this.blown.has(playing.id) && !this.air.covers(playing, this.lastPlaced(playing))) this.release([playing])
     }
+  }
+
+  /** A note: place it. */
+  private hear(note: PlayedNote) {
+    for (const [id, { ended }] of this.blown) if (ended) this.blown.delete(id) // before this note: air, then
+    const update = this.follower.noteStart(note)
+    if (update) this.onFollow(update, note)
+    const { position, secondsPerQuarter, locked } = this.follower
+    if (this.place.note(note, { position: locked ? position : -1, secondsPerQuarter })) this.onPlace(this.place, note)
+    this.onNote(note)
+  }
+
+  /**
+   * Where the player was last heard, and when. Followed by pitch, that is the place shown, which knows better than the
+   * follower; and not found yet, the first note in view.
+   */
+  private lastPlaced(note: PlayedNote) {
+    const { position, matchedAt: time, secondsPerQuarter } = this.follower
+    if (this.follower instanceof CountFollower) return { position, time, secondsPerQuarter }
+    const shown = this.place.shown
+    if (shown) return shown
+    return { position: this.follower.hint()?.first ?? 0, time: this.notes[0]?.start ?? note.start, secondsPerQuarter }
+  }
+
+  /** Sounds held as air were notes. */
+  private release(notes: PlayedNote[]) {
+    const ended = notes.map(({ id }) => this.blown.get(id)!.ended)
+    for (const { id } of notes) this.blown.delete(id)
+    notes.forEach((note, i) => {
+      this.hear(note)
+      if (ended[i]) this.end(note)
+    })
+  }
+
+  private end(note: PlayedNote) {
+    const held = this.blown.get(note.id)
+    if (held) {
+      Object.assign(held, { note, ended: true })
+      const notes = this.air.resumed([...this.blown.values()].filter((h) => h.ended).map((h) => h.note), this.lastPlaced(note))
+      if (notes) this.release(notes)
+      return
+    }
+    this.notes.push(note)
+    this.air.played(note)
   }
 
   /** Whether anything has been played: a note heard, or the first one still sounding. */
@@ -65,7 +117,7 @@ export class PracticeSession {
 
   /** End the take and review it. */
   finish(): Review {
-    for (const { type, note } of this.segmenter.flush(this.now)) if (type === 'end') this.notes.push(note)
+    for (const { type, note } of this.segmenter.flush(this.now)) if (type === 'end') this.end(note)
     const { timeline } = this.follower
     if (!(this.follower instanceof CountFollower)) return review(timeline, this.notes, this.follower.passes, this.segmenter.unclear)
     // laid along the score again now that each note is known whole: its pitch as it was held, not as it began

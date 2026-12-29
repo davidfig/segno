@@ -31,6 +31,8 @@ export interface TruthNote {
   crack?: number
   airy?: boolean
   muted?: boolean
+  attack?: number
+  level?: number
 }
 
 export interface SynthTake {
@@ -82,6 +84,20 @@ export interface Unsteady {
   skip: number
   /** A practice mute: a tenth of the level, a nasal tone with little fundamental, and breath under it. */
   muted: boolean
+  /** How long the player takes over bars of air, as a share of the time written; and how the air sounds: blown through the
+   * horn, with valves clicking, and with faint notes where the lips catch. */
+  airTime: number
+  /** Quarters rested halfway through the air; and how many of its notes the lips catch on, when they do. */
+  airRest: number
+  catches: number
+  blows: 'silent' | 'air' | 'leaks'
+  /** How hard it is blown: 1 is a tenth or so as loud as a note. */
+  blowing: number
+  /** Seconds each note takes to swell to its level; and how loud the notes after bars of air are, as a share of the rest. */
+  attack: number
+  softer: number
+  /** How loud the note just before bars of air is, but the first, as a share of the rest. */
+  softFirst: number
 }
 
 export const ROUGHNESS: (keyof Roughness)[] = ['echo', 'weakFundamental', 'detune', 'scoop', 'bowNoise', 'rubato']
@@ -166,6 +182,8 @@ export function synthTake(timeline: ScoreEvent[], options: SynthOptions): SynthT
 
   const mistakes: Mistake[] = []
   const notes: TruthNote[] = []
+  const blown: Blown[] = []
+  let afterAir = false
   let t = LEAD_IN + (unsteady?.entry ?? 0) * spq
   for (let k = 0; k < order.length; k++) {
     const e = timeline[order[k]]
@@ -182,9 +200,17 @@ export function synthTake(timeline: ScoreEvent[], options: SynthOptions): SynthT
         if (unsteady && shaky() < (unsteady.stumble ?? 0)) t += (0.7 + shaky()) * spq
         // rubato: the tempo swells and eases over four bars (sixteen quarters)
         const swell = rough.rubato ? 1 + 0.08 * Math.sin((2 * Math.PI * e.q) / 16 + swellPhase) : 1
-        t += (gap - rest + Math.min(rest, MAX_REST_QUARTERS)) * (spq / (unsteady?.tempo ?? 1)) * swell
+        const blown = went === 1 && e.air?.length ? e.air[0].before : 0
+        t += (gap - rest + (blown ? rest - blown + blown * (unsteady?.airTime ?? 1) + (unsteady?.airRest ?? 0) : Math.min(rest, MAX_REST_QUARTERS))) * (spq / (unsteady?.tempo ?? 1)) * swell
       }
     }
+    if (e.air?.length && k > 0 && unsteady?.blows && unsteady.blows !== 'silent') {
+      const beat = (spq / (unsteady.tempo ?? 1)) * (unsteady.airTime ?? 1)
+      const rest = (unsteady.airRest ?? 0) * (spq / (unsteady.tempo ?? 1))
+      blown.push({ from: t - rest - e.air[0].before * beat, to: t - rest - 0.4 * beat, rest, beat, next: e.index, leaks: unsteady.blows === 'leaks', catches: unsteady.catches ?? 0.6, hard: unsteady.blowing ?? 1 })
+    }
+    if (e.air?.length) afterAir = true
+    else if (k > 0 && e.q - timeline[order[k - 1]].q - timeline[order[k - 1]].dur >= 2) afterAir = false
     const kind = plan.get(k)
     const jitter = (random() - 0.5) * 0.016
     let start = t + jitter
@@ -230,6 +256,9 @@ export function synthTake(timeline: ScoreEvent[], options: SynthOptions): SynthT
       if (shaky() < (unsteady.crack ?? 0)) note.crack = [-5, 4, 5, 7][Math.floor(shaky() * 4)]
       if (shaky() < (unsteady.airy ?? 0)) note.airy = true
       if (unsteady.muted) note.muted = true
+      if (unsteady.attack) note.attack = unsteady.attack
+      if (unsteady.softer && afterAir) note.level = unsteady.softer
+      if (unsteady.softFirst && k > 0 && timeline[order[k + 1]]?.air) note.level = unsteady.softFirst
     }
     notes.push(note)
   }
@@ -244,6 +273,7 @@ export function synthTake(timeline: ScoreEvent[], options: SynthOptions): SynthT
   const duration = Math.max(...notes.map((n) => n.end)) + 1
   const samples = new Float32Array(Math.ceil(duration * sampleRate))
   for (const n of notes) render(samples, sampleRate, n, random, rough, roughRandom)
+  for (const b of blown) blow(samples, sampleRate, timeline, b, transpose, !!unsteady?.muted, mulberry32((options.seed ?? 7) + 4000 + b.next))
   if (rough.echo) reverb(samples, sampleRate)
   // a quiet room
   for (let i = 0; i < samples.length; i++) samples[i] += (random() - 0.5) * 0.002
@@ -268,6 +298,63 @@ function stumbled(order: number[], { repeat = 0, backUp = 0, skip = 0 }: Partial
   return out
 }
 
+interface Blown {
+  from: number
+  to: number
+  beat: number
+  /** The event after the air. */
+  next: number
+  leaks: boolean
+  catches: number
+  /** Seconds rested halfway: from and to leave it out. */
+  rest: number
+  hard: number
+}
+
+/**
+ * Air through a trumpet without a buzz: noise with the horn's resonances in it, a breath every two bars, valves clicking
+ * in the second half, and, when it leaks, faint notes of the music that follows, which is what is being blown.
+ */
+function blow(out: Float32Array, rate: number, timeline: ScoreEvent[], b: Blown, transpose: number, muted: boolean, random: () => number) {
+  const level = muted ? 0.15 : 1
+  const half = (b.from + b.to) / 2 - b.beat
+  const add = (start: number, end: number, v: (i: number, s: number) => number) => {
+    const from = start < half ? start : start + b.rest
+    const to = from + end - start
+    for (let i = Math.round(from * rate); i < to * rate && i < out.length; i++) out[i] += level * v(i, i / rate - from)
+  }
+  for (let t = b.from; t < b.to - 0.5; t += 8 * b.beat) {
+    const to = Math.min(b.to, t + 7.3 * b.beat)
+    // two of the horn's resonances ringing in the noise, at another strength each breath
+    const peaks = [233, 349, 466, 587, 698].map((f) => ({ w: (2 * Math.PI * f) / rate, r: 0.985, gain: 0.25 * (1 - 0.985) * Math.sin((2 * Math.PI * f) / rate) * random(), a: 0, b: 0 }))
+    add(t, to, (_, s) => {
+      const n = random() - 0.5
+      let v = 0.05 * n
+      for (const p of peaks) {
+        const y = n * p.gain + 2 * p.r * Math.cos(p.w) * p.a - p.r * p.r * p.b
+        p.b = p.a
+        p.a = y
+        v += y
+      }
+      return b.hard * v * Math.min(1, s / 0.1, (to - t - s) / 0.1)
+    })
+  }
+  for (let t = (b.from + b.to) / 2; t < b.to; t += b.beat) add(t, t + 0.05, (_, s) => 0.12 * (random() - 0.5) * Math.exp(-s / 0.008))
+  if (!b.leaks) return
+  // the phrase that follows, to its end, blown as many times as fits
+  const phrase = [timeline[b.next]]
+  for (let k = b.next + 1; k < timeline.length && !timeline[k].air && timeline[k].q - timeline[k - 1].q - timeline[k - 1].dur < 2; k++) phrase.push(timeline[k])
+  const length = Math.ceil((phrase[phrase.length - 1].q + phrase[phrase.length - 1].dur - phrase[0].q) / 4) * 4
+  for (let t = b.from; t < b.to - 1; t += length * b.beat) {
+    for (const e of phrase) {
+      const start = t + (e.q - phrase[0].q) * b.beat
+      const loud = 0.012 + 0.018 * random()
+      const f = 440 * 2 ** ((e.midi[0] + transpose - 69) / 12)
+      if (start + 0.5 < b.to && random() < b.catches) add(start + 0.05, start + Math.min(e.dur, 1) * b.beat * 0.9, (_, s) => loud * Math.min(1, s / 0.05) * (Math.sin(2 * Math.PI * f * s) + 0.5 * Math.sin(4 * Math.PI * f * s)))
+    }
+  }
+}
+
 const PARTIALS = 10
 const ATTACK = 0.025
 const RELEASE = 0.05
@@ -282,7 +369,8 @@ function render(
 ) {
   const start = Math.round(note.start * rate)
   const length = Math.round((note.end - note.start + RELEASE) * rate)
-  const level = (0.22 / Math.sqrt(note.midi.length)) * (note.airy ? 0.12 : 1) * (note.muted ? 0.1 : 1)
+  const level = (0.22 / Math.sqrt(note.midi.length)) * (note.airy ? 0.12 : 1) * (note.muted ? 0.1 : 1) * (note.level ?? 1)
+  const attack = note.attack ?? ATTACK
   if (note.muted) for (let i = 0; i < length && start + i < out.length; i++) out[start + i] += (roughRandom() - 0.5) * 0.004
   if (note.airy) for (let i = 0; i < length && start + i < out.length; i++) out[start + i] += (roughRandom() - 0.5) * (note.muted ? 0.012 : 0.09)
   const vibratoRate = 5 + random()
@@ -321,7 +409,7 @@ function render(
       phase += (2 * Math.PI * f) / rate
       const held = note.end - note.start
       const env =
-        s < ATTACK ? s / ATTACK : s > held ? Math.max(0, 1 - (s - held) / RELEASE) : 1 - 0.25 * Math.min(1, s / 2)
+        s < attack ? s / attack : s > held ? Math.max(0, 1 - (s - held) / RELEASE) : 1 - 0.25 * Math.min(1, s / 2)
       let v = 0
       for (let p = 0; p < PARTIALS; p++) {
         if (f0 * (p + 1) > rate / 2.2) break

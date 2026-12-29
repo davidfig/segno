@@ -299,6 +299,12 @@ export class Segmenter {
     return this.current !== null
   }
 
+  /** The note sounding now, as far as it is known: its loudness and pitch so far. */
+  get playing(): PlayedNote | null {
+    const cur = this.current
+    return cur && { ...cur.note, midi: this.reference(cur.frames), exact: cur.frames.some((f) => !f.byChroma) }
+  }
+
   /** End the note still sounding, at `time`. */
   flush(time: number): NoteEvent[] {
     const out: NoteEvent[] = []

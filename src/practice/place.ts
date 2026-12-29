@@ -13,8 +13,9 @@
  * It changes only what is shown during a take (the box, the page, the metronome's place). The review and the end of a
  * take go by the followers, which this leaves alone. No DOM.
  */
+import { beforeAir, overAir } from './air'
 import { eventPitchClasses } from './follower'
-import type { ScoreEvent } from './score'
+import type { AirBar, ScoreEvent } from './score'
 import type { PlayedNote } from './segmenter'
 
 /** `waiting`: nothing found yet. `unsure`: staying at the last sure place for now. `lost`: it no longer knows. */
@@ -173,6 +174,7 @@ export class Place {
       jumping += a.weight * JUMP * anyTime(x)
       const step = (k: number, share: number) => {
         const dq = due[k] - due[i]
+        if (beforeAir(timeline, i, k, x)) return
         const before = timeline[k - 1]
         const rested = timeline[k].q - (before.q + before.dur) >= LONG_REST
         if (a.guessed && dq > 0) {
@@ -180,7 +182,7 @@ export class Place {
           const fit = bell(Math.log(spq / a.spq), TEMPO_SPREAD) / Math.max(x, 0.1) + ANY_TIME
           return add(k, a.weight * share * fit * fits(k), note.start, Math.max(0.12, Math.min(3, spq)))
         }
-        add(k, a.weight * share * onTime(x, dq, rested) * fits(k), note.start, this.tempo(a.spq, dt, dq))
+        add(k, a.weight * share * onTime(x, dq, rested) * fits(k), note.start, overAir(timeline, i, k) ? a.spq : this.tempo(a.spq, dt, dq))
       }
       if (i + 1 < n) step(i + 1, NEXT)
       SKIP.forEach((share, m) => i + 2 + m < n && step(i + 2 + m, share))
@@ -294,6 +296,22 @@ export class Place {
   /** The tempo it goes by at the place shown, seconds per quarter, or null when it isn't sure. */
   get secondsPerQuarter(): number | null {
     return (this.sureness === 'sure' && this.at.get(this.index)?.spq) || null
+  }
+
+  /** The place shown, when its note was played, and the tempo then; null before there is one. */
+  get shown(): { position: number; time: number; secondsPerQuarter: number } | null {
+    const here = this.at.get(this.index)
+    return here ? { position: this.index, time: here.time, secondsPerQuarter: here.spq } : null
+  }
+
+  /** The bars of air the player should be in at `now`, waited through with nothing to hear; null when not in any. */
+  airAt(now: number): AirBar[] | null {
+    const { shown } = this
+    const air = this.timeline[this.index + 1]?.air
+    if (!shown || !air || this.sureness === 'lost') return null
+    const { q } = this.timeline[this.index]
+    const from = this.timeline[this.index + 1].q - air[0].before - q
+    return (now - shown.time) / shown.secondsPerQuarter >= from ? air : null
   }
 
   /** Seconds from `now` until event `index` is due, at the tempo kept. */

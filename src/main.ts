@@ -14,7 +14,7 @@ import { tunerView } from './tuner/tuner-view'
 import { sharedAudio } from './metronome/metronome'
 import { metronomeView } from './metronome/metronome-view'
 import { THRESHOLDS, type FindingKind, type Review } from './practice/review'
-import type { ScoreEvent } from './practice/score'
+import type { AirBar, ScoreEvent } from './practice/score'
 import type { PracticeSession } from './practice/session'
 import { takeOver } from './practice/take-end'
 import { addPiece, lastPiece, listPieces, pieceSource, removePiece, touchPiece, type Piece } from './library/library'
@@ -210,6 +210,8 @@ interface EventPlace {
 let places: (EventPlace | null)[] = []
 /** First event on or after each page, for page turns and the follower's hint. */
 let firstOnPage: number[] = []
+/** Quarters before that event that the page is needed: when bars of air come first on it. */
+let airOnPage: number[] = []
 
 function placeEvents() {
   if (!scene) return
@@ -229,6 +231,7 @@ function placeEvents() {
     const i = places.findIndex((pl) => pl && pl.page >= p)
     return i < 0 ? timeline.length - 1 : i
   })
+  airOnPage = firstOnPage.map((i, p) => timeline[i]?.air?.find((a) => byId.get(a.measureId)?.page === p)?.before ?? 0)
 }
 
 // --- overlays: hover, the follow cursor, the review's marks
@@ -295,7 +298,12 @@ function updateOverlay() {
   // the bar where they were last heard says so
   const followed = followIndex !== null ? places[followIndex] : null
   const sureness = practice?.place.sureness ?? 'sure'
-  if (followed?.measure && sureness !== 'lost') rects.push(barRect(followed.measure, THEME.follow, sureness === 'sure' ? 0.3 : 0.14))
+  if (waitingIn) {
+    // blowing, with nothing to hear: all the air bars, paler, until the playing goes on
+    // (looked up again, since laying the music out anew gives the bars other ids)
+    const air = new Set(timeline[(followIndex ?? -2) + 1]?.air?.map((a) => a.measureId))
+    for (const m of scene.measures) if (air.has(m.id)) rects.push(barRect(m, THEME.follow, 0.14))
+  } else if (followed?.measure && sureness !== 'lost') rects.push(barRect(followed.measure, THEME.follow, sureness === 'sure' ? 0.3 : 0.14))
   if (followed?.measure && sureness === 'lost') {
     const m = followed.measure
     const page = scene.pages[m.page]
@@ -303,7 +311,7 @@ function updateOverlay() {
     rects.push(barRect(m, THEME.lost, 0.14))
     labels.push({ x, y: m.y0 - HOVER_PAD - 80, text: LOST, size: LOST_SIZE, color: THEME.lost })
   }
-  if (followed && sureness === 'sure') for (const h of followed.heads) discs.push({ x: h.x, y: h.y, r: 190, color: THEME.follow, alpha: 0.5 })
+  if (followed && sureness === 'sure' && !waitingIn) for (const h of followed.heads) discs.push({ x: h.x, y: h.y, r: 190, color: THEME.follow, alpha: 0.5 })
   const focusPlace = focused !== null ? places[focused] : null
   if (focusPlace?.measure) rects.push(barRect(focusPlace.measure, THEME.follow, 0.22))
 
@@ -355,6 +363,8 @@ let review: Review | null = null
 /** The page the player was last heard on, and the page turned ahead from (so it isn't turned back to). */
 let followPage = -1
 let turnedAheadFrom = -1
+/** The bars of air Segno is waiting through. */
+let waitingIn: AirBar[] | null = null
 let lastStatus = ''
 /** Listen started the metronome (to count in), so Stop stops it too. */
 let metronomeForListen = false
@@ -470,7 +480,8 @@ function turnAhead() {
   const next = lastShown + 1
   // (no places while the music is being laid out again)
   if (firstOnPage[next] === undefined || followPage !== lastShown || next >= scene.pages.length || turnedAheadFrom === lastShown) return
-  const left = practice.place.timeUntil(firstOnPage[next], practice.now)
+  const spq = practice.place.secondsPerQuarter ?? 0
+  const left = practice.place.timeUntil(firstOnPage[next], practice.now) - airOnPage[next] * spq
   if (left < TURN_AHEAD_SECONDS) {
     turnedAheadFrom = lastShown
     camera.showPage(next)
@@ -482,9 +493,17 @@ function showFollowStatus() {
   const f = practice.follower
   let text = f instanceof CountFollower ? 'Listening, from the count-in' : 'Listening, start anywhere'
   const { index, sureness } = practice.place
+  const air = practice.place.airAt(practice.now)
+  if (air !== waitingIn) {
+    waitingIn = air
+    updateOverlay()
+  }
   if (index >= 0) {
     const { bar } = timeline[index]
-    if (sureness === 'sure') text = `Bar ${bar} · ♩ ≈ ${Math.round(60 / (practice.place.secondsPerQuarter ?? f.secondsPerQuarter))}`
+    if (air) {
+      const [from, to] = [air[0].bar, air[air.length - 1].bar]
+      text = `Air: ${from === to ? `bar ${from}` : `bars ${from}–${to}`}. Waiting for you at bar ${timeline[index + 1].bar}`
+    } else if (sureness === 'sure') text = `Bar ${bar} · ♩ ≈ ${Math.round(60 / (practice.place.secondsPerQuarter ?? f.secondsPerQuarter))}`
     else if (sureness === 'unsure') text = `Near bar ${bar}, not sure where`
     else text = `Lost you after bar ${bar}: play on, and it will find you after a few clear notes`
   }
@@ -504,6 +523,7 @@ function stopListening(showReview = true, endedBy: 'end' | 'stop' = 'stop') {
   listenButton.textContent = 'Listen'
   listenButton.classList.remove('on')
   followIndex = null
+  waitingIn = null
   if (session && showReview) {
     review = session.finish()
     openReview(takeContext.source !== 'guide') // the guide's card says it in a line, and can open it
