@@ -13,7 +13,7 @@ back for review; if something breaks, fix it forward in the next ship. (This ove
 files" and "ask before committing" rules, for this repo only.)
 
 Commands: `pnpm dev` (port 5240) · `pnpm typecheck` · `pnpm build` · `pnpm practice:suite` · `pnpm practice:check` ·
-`pnpm practice:listen` · `pnpm tuner:check` · `pnpm pdf:check`. Run `typecheck` before finishing any change, and `practice:suite` after any change under
+`pnpm practice:listen` · `pnpm tuner:check` · `pnpm pdf:check` · `pnpm remote:check`. Run `typecheck` before finishing any change, and `practice:suite` after any change under
 `src/practice/`: it must pass, and when a change makes things better, `practice:suite --update` keeps the gains.
 - `practice:suite [filter] [--update]` — practice:check on 23 cases (passages clean and rough, two tempos, skips
   (some next to the same note again), wrong double stops, and a metronome clicking), in parallel, against `tools/practice-baseline.json`.
@@ -198,7 +198,10 @@ Scan → user's own ai → MusicXML ──────────────�
   `/remote/ws/<secret>` (160-bit secret made on the device, in localStorage; New link replaces it). A coach (Claude
   Code: `claude mcp add --scope user --transport http segno https://segno.band/mcp/<secret>`) calls `/mcp/<secret>`:
   MCP over streamable HTTP, JSON answers only. `worker/index.ts` is the Worker: a Durable Object per secret (`Room`)
-  joins the two and stores nothing. The tools are listed once in `src/remote/tools.ts` (DOM-free, imported by both);
+  joins the two and stores nothing. A score too long to type into `add_score` goes as a file: `upload_score` gives a
+  one-time address on this site (`/remote/upload/…`, `worker/uploads.ts`: one file, ten minutes, gone when the stand
+  reconnects; kept on the stand's socket), and the relay passes the file on as an ordinary `add_score`. After any change
+  to the relay run `pnpm remote:check`. The tools are listed once in `src/remote/tools.ts` (DOM-free, imported by both);
   `remote.ts` carries them out on the page. The microphone only starts after a tap on the coach card. In dev,
   `pnpm relay` runs the Worker on 8787 (`wrangler dev`, serving `dist/`, so build once) and Vite proxies `/mcp` and
   `/remote` to it; `localStorage['segno.demoListen'] = '1'` makes the guide and remote listen to the synthetic take.

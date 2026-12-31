@@ -133,7 +133,7 @@ export const TOOLS: ToolDef[] = [
   {
     name: 'add_score',
     description:
-      "Add a score to the player's library (My library) on the practice device, as if they had dropped the file on Segno: MusicXML text (.musicxml or uncompressed .xml), up to 900 KB. A file with the same name and title as one already there replaces it (a new version of the same score); anything else is added beside it. Optionally put it on the stand. The stand shows a note saying what was added.",
+      "Add a score to the player's library (My library) on the practice device, as if they had dropped the file on Segno: MusicXML text (.musicxml or uncompressed .xml), up to 900 KB. A file with the same name and title as one already there replaces it (a new version of the same score); anything else is added beside it. Optionally put it on the stand. The stand shows a note saying what was added. If the score is a file and you can run curl, use upload_score instead of writing it all out here.",
     inputSchema: {
       type: 'object',
       properties: {
@@ -142,6 +142,21 @@ export const TOOLS: ToolDef[] = [
         open: { type: 'boolean', description: 'Put it on the stand after adding (default false).' },
       },
       required: ['file_name', 'musicxml'],
+      additionalProperties: false,
+    },
+  },
+  {
+    // answered by the relay (worker/index.ts), which passes the file on to the stand as add_score
+    name: 'upload_score',
+    description:
+      "Add a score to My library from a file, without writing it into the call: returns a one-time web address and the curl command that sends the file there. The address takes one file within 10 minutes, and closes if the stand reconnects. The same rules as add_score: MusicXML text (.musicxml or uncompressed .xml), up to 900 KB; the same file name and title replaces the score there, anything else is added beside it. The answer to the upload says what was added. Needs a way to send a file to segno.band; if you have none, use add_score.",
+    inputSchema: {
+      type: 'object',
+      properties: {
+        file_name: { type: 'string', description: "The name to keep it under in the library, e.g. 'Comeback Warm-up (personal copy).musicxml'." },
+        open: { type: 'boolean', description: 'Put it on the stand after adding (default false).' },
+      },
+      required: ['file_name'],
       additionalProperties: false,
     },
   },

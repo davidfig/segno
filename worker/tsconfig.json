@@ -12,5 +12,5 @@
     "skipLibCheck": true,
     "noEmit": true
   },
-  "include": ["index.ts", "worker-configuration.d.ts", "../src/remote/tools.ts"]
+  "include": ["index.ts", "uploads.ts", "worker-configuration.d.ts", "../src/remote/tools.ts"]
 }
