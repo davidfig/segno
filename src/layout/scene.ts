@@ -4,6 +4,7 @@
  * Verovio's SVG is regular: music symbols are glyph outlines in <defs>, placed with <use transform="translate
  * scale">; beams are <polygon>s (hairpins and brackets are unfilled <polyline>s, drawn as lines); ties and slurs are filled <path>s with curves; staff lines, stems, barlines and
  * ledger lines are straight <path>s with a stroke-width; dots are <ellipse>s; labels and bar numbers are <text>.
+ * The box, circle or diamond round a rehearsal mark is a <rect>, <ellipse> or <polygon> with fill-opacity="0": an outline, drawn as lines.
  * World units are Verovio's own (the inner viewBox): 1 staff space = 180 units at the default scale.
  */
 import { apply, IDENTITY, multiply, parseTransform, scaleOf, type Matrix } from '../geometry/matrix'
@@ -101,6 +102,8 @@ export interface Scene {
 
 const GLYPH_TOLERANCE = 0.4 // glyph units (1000 per em)
 const WORLD_TOLERANCE = 0.6 // world units (180 per staff space)
+/** Straight sides a circled mark's outline is drawn with. */
+const CIRCLE_SIDES = 64
 export const PAGE_GAP = 600
 
 export interface SceneOptions {
@@ -299,13 +302,16 @@ function walk(el: Element, parent: Matrix, ctx: WalkContext) {
         }
         return
       }
-      addFill(ctx, [nums], m)
+      if (tag === 'polygon' && unfilled(el)) addOutline(ctx, nums, el, m) // the diamond round a mark
+      else addFill(ctx, [nums], m)
       return
     }
     case 'rect': {
       const x = Number(el.getAttribute('x') ?? 0), y = Number(el.getAttribute('y') ?? 0)
       const w = Number(el.getAttribute('width') ?? 0), h = Number(el.getAttribute('height') ?? 0)
-      addFill(ctx, [[x, y, x + w, y, x + w, y + h, x, y + h]], m)
+      const corners = [x, y, x + w, y, x + w, y + h, x, y + h]
+      if (unfilled(el)) addOutline(ctx, corners, el, m)
+      else addFill(ctx, [corners], m)
       return
     }
     case 'ellipse':
@@ -313,6 +319,15 @@ function walk(el: Element, parent: Matrix, ctx: WalkContext) {
       const cx = Number(el.getAttribute('cx') ?? 0), cy = Number(el.getAttribute('cy') ?? 0)
       const r = Number(el.getAttribute('r') ?? 0)
       const rx = Number(el.getAttribute('rx') ?? r), ry = Number(el.getAttribute('ry') ?? r)
+      if (unfilled(el)) {
+        const points: number[] = []
+        for (let i = 0; i < CIRCLE_SIDES; i++) {
+          const a = (i / CIRCLE_SIDES) * 2 * Math.PI
+          points.push(cx + rx * Math.cos(a), cy + ry * Math.sin(a))
+        }
+        addOutline(ctx, points, el, m)
+        return
+      }
       const [x, y] = apply(m, cx, cy)
       const s = scaleOf(m)
       ctx.scene.dots.push({ cx: x, cy: y, rx: rx * s, ry: ry * s })
@@ -324,6 +339,23 @@ function walk(el: Element, parent: Matrix, ctx: WalkContext) {
     }
   }
   for (const child of Array.from(el.children)) walk(child, m, ctx)
+}
+
+/** Whether a shape is only an outline: the box, circle or diamond round a mark has fill-opacity="0". */
+function unfilled(el: Element): boolean {
+  return el.getAttribute('fill') === 'none' || parseFloat(el.getAttribute('fill-opacity') ?? '1') === 0
+}
+
+/** The edge of a closed shape, as lines of its stroke's width. */
+function addOutline(ctx: WalkContext, points: number[], el: Element, m: Matrix) {
+  const width = Number(el.getAttribute('stroke-width') ?? 0) * scaleOf(m)
+  if (!(width > 0)) return
+  for (let i = 0; i < points.length; i += 2) {
+    const j = (i + 2) % points.length
+    const [x0, y0] = apply(m, points[i], points[i + 1])
+    const [x1, y1] = apply(m, points[j], points[j + 1])
+    ctx.scene.lines.push({ x0, y0, x1, y1, width, round: true }) // round, so the corners meet
+  }
 }
 
 function addFill(ctx: WalkContext, contours: Contour[], m: Matrix) {

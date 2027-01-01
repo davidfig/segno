@@ -21,6 +21,7 @@
     "practice:suite": "node --import ./tools/ts-hook.mjs tools/practice-suite.ts",
     "tuner:check": "node --import ./tools/ts-hook.mjs tools/tuner-check.ts",
     "line:check": "node --import ./tools/ts-hook.mjs tools/pitch-line-check.ts",
+    "marks:check": "node --no-warnings --experimental-transform-types --import ./tools/ts-hook.mjs tools/marks-check.ts",
     "remote:check": "node --import ./tools/ts-hook.mjs tools/remote-check.ts",
     "pdf:check": "node --import ./tools/ts-hook.mjs tools/pdf-check.ts",
     "deploy": "wrangler deploy"

@@ -13,7 +13,7 @@ back for review; if something breaks, fix it forward in the next ship. (This ove
 files" and "ask before committing" rules, for this repo only.)
 
 Commands: `pnpm dev` (port 5240) · `pnpm typecheck` · `pnpm build` · `pnpm practice:suite` · `pnpm practice:check` ·
-`pnpm practice:listen` · `pnpm tuner:check` · `pnpm pdf:check` · `pnpm remote:check`. Run `typecheck` before finishing any change, and `practice:suite` after any change under
+`pnpm practice:listen` · `pnpm tuner:check` · `pnpm pdf:check` · `pnpm remote:check` · `pnpm marks:check`. Run `typecheck` before finishing any change, and `practice:suite` after any change under
 `src/practice/`: it must pass, and when a change makes things better, `practice:suite --update` keeps the gains.
 - `practice:suite [filter] [--update]` — practice:check on 23 cases (passages clean and rough, two tempos, skips
   (some next to the same note again), wrong double stops, and a metronome clicking), in parallel, against `tools/practice-baseline.json`.
@@ -45,6 +45,8 @@ Commands: `pnpm dev` (port 5240) · `pnpm typecheck` · `pnpm build` · `pnpm pr
   counts in that folder's README still hold.
 - `tuner:check` — synthetic tones a known number of cents off, through `src/tuner`; run it after any change there or in
   `yin.ts` or `pitch-tracker.ts`.
+- `marks:check` — boxed and circled marks (rehearsal letters, words in a box) reach the scene as outlines, not solid
+  shapes, in a whole piece and a bar range. Run it after any change to `scene.ts`.
 - `line:check` — the pitch line on held notes that drift, waver, crack and break, open and muted: the note keeps its name
   and the line goes the way the player went. Run it with `tuner:check` after any change under `src/tuner/`.
 - `practice:listen <recording> [fromBar toBar]` — a real recording (WAV, or a phone's m4a via afconvert/ffmpeg)
